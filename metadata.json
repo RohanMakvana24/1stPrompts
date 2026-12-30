@@ -1,0 +1,6 @@
+{
+  "name": "1stPrompt",
+  "description": "AI Social Media Prompt Marketplace for small business owners. Copy verified prompts for high-converting Instagram, Facebook, and ad creatives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
