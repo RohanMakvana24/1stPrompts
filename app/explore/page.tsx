@@ -400,6 +400,7 @@ function ExploreContent({
                   setLocalSearch(e.target.value);
                   setSearchQuery(e.target.value);
                 }}
+                id="explore-search"
                 placeholder="Search fashion, salon, festive, gold..."
                 className="h-10 w-full rounded-lg border border-[#E4E4E7] bg-white pl-9 pr-9 text-[13.5px] text-[#09090B] placeholder:text-[#71717A] focus:border-[#0038FF] focus:outline-none focus:ring-2 focus:ring-[#0038FF]/15"
               />

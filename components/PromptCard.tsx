@@ -1,151 +1,173 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
-import { Bookmark, Check, Copy, Lock } from 'lucide-react';
+import { Bookmark, Check, Copy, Crown, Heart, Share2 } from 'lucide-react';
 import { formatCopyCount } from '@/lib/data';
 import type { Prompt } from '@/lib/types';
+import { useApp } from './AppProvider';
+import styles from './PromptCard.module.css';
 import PromptPreviewFrame from './PromptPreviewFrame';
+
+function subscribeToLikes(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  window.addEventListener('prompt-like', refresh);
+  return () => {
+    window.removeEventListener('storage', refresh);
+    window.removeEventListener('prompt-like', refresh);
+  };
+}
 
 interface PromptCardProps {
   prompt: Prompt;
-  rank?: number;
+  masonry?: boolean;
   isCopied: boolean;
   isFavorite: boolean;
   onCopy: (prompt: Prompt) => void;
   onToggleFavorite: (id: string) => void;
-  onSelect?: (prompt: Prompt) => void;
 }
 
 export default function PromptCard({
   prompt,
-  rank,
+  masonry = false,
   isCopied,
   isFavorite,
   onCopy,
   onToggleFavorite,
 }: PromptCardProps) {
+  const { user, showToast } = useApp();
   const detailHref = `/prompts/${prompt.slug}`;
+  const account = user.isSignedIn ? user.id || user.email : 'guest';
+  const likeKey = `1stprompt:liked:${account}:${prompt.id}`;
+  const liked = useSyncExternalStore(
+    subscribeToLikes,
+    () => {
+      try {
+        return localStorage.getItem(likeKey) === '1';
+      } catch {
+        return false;
+      }
+    },
+    () => false
+  );
+
+  function toggleLike() {
+    try {
+      if (liked) localStorage.removeItem(likeKey);
+      else localStorage.setItem(likeKey, '1');
+      window.dispatchEvent(new Event('prompt-like'));
+    } catch {
+      showToast('Could not save your like in this browser');
+    }
+  }
+
+  async function sharePrompt() {
+    const url = new URL(detailHref, window.location.origin).href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: prompt.title, url });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Prompt link copied');
+    } catch {
+      window.prompt('Copy this prompt link', url);
+    }
+  }
 
   return (
-    <motion.article
-      layout
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="group relative flex flex-col"
-    >
-      {/* Signature 21st.dev watermark rank numeral */}
-      {typeof rank === 'number' && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-2.5 top-5 z-0 select-none text-[88px] font-extrabold leading-none tracking-[-0.06em] text-[#E4E4E7] transition-colors duration-200 group-hover:text-[#D4D4D8] sm:-left-3.5 sm:text-[104px]"
+    <article className={`group @container min-w-0 ${styles.card} ${masonry ? 'mb-6 break-inside-avoid' : ''}`}>
+      <div className="relative">
+        <Link
+          href={detailHref}
+          aria-label={`View ${prompt.title}`}
+          className="block overflow-hidden rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-600"
         >
-          {rank}
-        </span>
-      )}
+          <PromptPreviewFrame prompt={prompt} fullBleed={masonry} />
+        </Link>
 
-      <div
-        className={`relative z-10 flex flex-col ${
-          typeof rank === 'number' ? 'pl-6 sm:pl-8' : ''
-        }`}
-      >
-        {/* Preview container */}
-        <div className="relative">
-          <Link
-            href={detailHref}
-            aria-label={`View ${prompt.title}`}
-            className="block w-full rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF]"
-          >
-            <PromptPreviewFrame prompt={prompt} />
-          </Link>
-
-          {/* Subtle favorite toggle */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite(prompt.id);
-            }}
-            aria-label={
-              isFavorite ? 'Remove from saved prompts' : 'Save prompt'
-            }
-            className={`absolute right-2.5 top-2.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF] ${
-              isFavorite
-                ? 'border-[#0038FF]/20 bg-[#EEF2FF] text-[#0038FF] opacity-100'
-                : 'border-[#E4E4E7] bg-white/95 text-[#71717A] opacity-0 hover:text-[#09090B] group-hover:opacity-100 focus-visible:opacity-100'
-            }`}
-          >
-            <Bookmark
-              className="h-3.5 w-3.5"
-              fill={isFavorite ? 'currentColor' : 'none'}
-            />
-          </button>
-        </div>
-
-        {/* Title & category meta */}
-        <div className="mt-3 flex flex-col gap-1.5">
-          <Link
-            href={detailHref}
-            className="truncate text-left text-[14.5px] font-semibold tracking-[-0.015em] text-[#09090B] transition-colors hover:text-[#0038FF] focus:outline-none"
-          >
-            {prompt.title}
-          </Link>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex w-fit items-center rounded-md bg-[#F4F4F5] px-2 py-0.5 text-[11px] font-medium text-[#52525B]">
-              {prompt.category === 'Fashion & Clothing'
-                ? 'Fashion'
-                : prompt.category === 'Restaurant & Cafe'
-                  ? 'Restaurant'
-                  : prompt.category}
-            </span>
-            <span className="inline-flex items-center rounded-md border border-[#E4E4E7] bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-[#71717A]">
-              {prompt.aspect_ratio}
-            </span>
-            {prompt.is_premium ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF2FF] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#0038FF]">
-                <Lock className="h-2.5 w-2.5" />
-                Pro
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {prompt.is_premium && (
+              <span role="img" aria-label="Premium" className="grid size-7 shrink-0 place-items-center rounded-full bg-black/70 text-amber-300">
+                <Crown className="size-4" />
               </span>
-            ) : (
-              <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
-                Free
+            )}
+            {prompt.ai_model && (
+              <span className="truncate rounded-full bg-black/65 px-2 py-1 text-xs font-semibold text-white">
+                {prompt.ai_model}
               </span>
             )}
           </div>
-        </div>
-
-        {/* Bottom action row */}
-        <div className="mt-3 flex items-center justify-between gap-2">
           <button
             type="button"
+            aria-label={isFavorite ? 'Remove from saved prompts' : 'Save prompt'}
+            aria-pressed={isFavorite}
+            onClick={() => onToggleFavorite(prompt.id)}
+            className="pointer-events-auto grid size-9 shrink-0 place-items-center rounded-full bg-white/95 shadow-sm transition hover:bg-white aria-pressed:text-blue-600"
+          >
+            <Bookmark className="size-4" fill={isFavorite ? 'currentColor' : 'none'} />
+          </button>
+        </div>
+
+        <div className={`${styles.actions} mt-2 flex items-center gap-1 rounded-b-2xl transition-opacity duration-200`}>
+          <button
+            type="button"
+            aria-label={liked ? 'Unlike prompt' : 'Like prompt'}
+            aria-pressed={liked}
+            onClick={toggleLike}
+            className="grid size-9 shrink-0 place-items-center rounded-full transition hover:bg-zinc-400/20 aria-pressed:text-rose-500"
+          >
+            <Heart className="size-[18px]" fill={liked ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            aria-label="Share prompt"
+            onClick={sharePrompt}
+            className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-zinc-400/20"
+          >
+            <Share2 className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={isCopied ? 'Copied!' : 'Copy Prompt'}
             onClick={() => onCopy(prompt)}
-            className={`group/copy inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-[12.5px] font-medium transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF] ${
-              isCopied
-                ? 'border-[#0038FF]/25 bg-[#EEF2FF] text-[#0038FF]'
-                : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#0038FF]/30 hover:bg-[#EEF2FF] hover:text-[#0038FF]'
-            }`}
+            className="flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-zinc-100 px-2 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 @min-[225px]:pointer-fine:bg-white"
           >
             {isCopied ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-[#0038FF]" />
-                <span>Copied!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5 text-[#71717A] transition-colors group-hover/copy:text-[#0038FF]" />
-                <span>Copy Prompt</span>
-              </>
-            )}
+              <motion.span key="success" initial={{ scale: 0.6 }} animate={{ scale: 1 }} className="text-emerald-600">
+                <Check className="size-4" />
+              </motion.span>
+            ) : <Copy className="size-4" />}
+            <span className="@max-[225px]:hidden">{isCopied ? 'Copied!' : 'Copy Prompt'}</span>
           </button>
-
-          <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[11.5px] tabular-nums text-[#71717A]">
-            <Copy className="h-3 w-3 text-[#A1A1AA]" aria-hidden="true" />
-            {formatCopyCount(prompt.copy_count)}
-          </span>
         </div>
       </div>
-    </motion.article>
+
+      <Link href={detailHref} className="mt-2 block truncate text-sm font-semibold tracking-tight hover:text-blue-600">
+        {prompt.title}
+      </Link>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-zinc-500">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {prompt.creator_name && (
+            prompt.creator_avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={prompt.creator_avatar_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-5 rounded-full object-cover" />
+            ) : (
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-zinc-100 font-semibold">
+                {prompt.creator_name[0]}
+              </span>
+            )
+          )}
+          <span className="truncate">{prompt.creator_name || prompt.category}</span>
+        </span>
+        <span className="whitespace-nowrap tabular-nums">{formatCopyCount(prompt.copy_count)}</span>
+      </div>
+    </article>
   );
 }

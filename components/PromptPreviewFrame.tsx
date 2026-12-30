@@ -9,12 +9,14 @@ interface PromptPreviewFrameProps {
   prompt: Prompt;
   aspectClass?: string;
   compactPadding?: boolean;
+  fullBleed?: boolean;
 }
 
 export default function PromptPreviewFrame({
   prompt,
   aspectClass = 'aspect-[4/3]',
   compactPadding = false,
+  fullBleed = false,
 }: PromptPreviewFrameProps) {
   const [imgError, setImgError] = useState(false);
   const useNativeImg =
@@ -26,12 +28,20 @@ export default function PromptPreviewFrame({
   return (
     <div
       className={`relative flex ${aspectClass} w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] ${
-        compactPadding ? 'p-3' : 'p-4 sm:p-5'
+        fullBleed ? '' : compactPadding ? 'p-3' : 'p-4 sm:p-5'
       }`}
-      style={{ backgroundColor: prompt.frame_bg || '#F4F4F5' }}
+      style={{
+        backgroundColor: prompt.frame_bg || '#F4F4F5',
+        aspectRatio: fullBleed ? prompt.aspect_ratio?.replace(':', '/') : undefined,
+      }}
     >
-      {/* Inner social-media creative square */}
-      <div className="relative h-full w-auto max-w-full aspect-square overflow-hidden rounded-lg bg-white shadow-[0_8px_24px_-12px_rgba(9,9,11,0.22)] ring-1 ring-black/5 transition-transform duration-200 ease-out group-hover:scale-[1.035]">
+      <div
+        className={`relative h-full overflow-hidden bg-white transition-transform duration-200 ease-out group-hover:scale-[1.035] ${
+          fullBleed
+            ? 'w-full @max-[230px]:[&>div.absolute]:[zoom:0.8] @max-[180px]:[&>div.absolute]:[zoom:0.6]'
+            : 'w-auto max-w-full aspect-square rounded-lg shadow-[0_8px_24px_-12px_rgba(9,9,11,0.22)] ring-1 ring-black/5'
+        }`}
+      >
         {!imgError && prompt.image_url ? (
           useNativeImg ? (
             /* eslint-disable-next-line @next/next/no-img-element */

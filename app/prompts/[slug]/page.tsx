@@ -9,7 +9,9 @@ import {
   Camera,
   Check,
   Copy,
-  Lightbulb,
+  ChevronDown,
+  Ratio,
+  Sparkles,
   Lock,
 } from 'lucide-react';
 import { PROMPTS, formatCopyCount } from '@/lib/data';
@@ -218,160 +220,114 @@ export default function PromptDetailPage() {
   const isFavorite = favorites.includes(prompt.id);
 
   return (
-    <main className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6">
-      <div className="mb-6 flex items-center gap-2 text-[13px] text-[#71717A]">
-        <Link
-          href="/explore"
-          className="inline-flex items-center gap-1.5 font-medium text-[#52525B] hover:text-[#09090B]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Explore Prompts</span>
+    <main className="mx-auto max-w-[1360px] px-4 pb-16 pt-4 sm:px-8 lg:pt-7">
+      <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-3 text-sm text-zinc-500">
+        <Link href="/explore" className="flex items-center gap-2 hover:text-blue-600">
+          <ArrowLeft className="size-4" /> Explore
         </Link>
-        <span>/</span>
-        <span className="truncate text-[#09090B]">{prompt.category}</span>
-      </div>
+        <span aria-hidden>/</span>
+        <Link
+          href={`/explore?category=${encodeURIComponent(prompt.category_slug)}`}
+          className="truncate font-medium text-zinc-900 hover:text-blue-600"
+        >
+          {prompt.category}
+        </Link>
+      </nav>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        <div className="lg:col-span-6">
-          <div className="relative overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-4 sm:p-6">
-            <span className="absolute right-7 top-7 z-20 inline-flex items-center rounded-md border border-[#E4E4E7] bg-white/95 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#09090B] shadow-sm">
-              Ratio {prompt.aspect_ratio}
-            </span>
-            <PromptPreviewFrame prompt={prompt} aspectClass="aspect-square" />
+      <div className="grid items-start gap-7 lg:grid-cols-2 lg:gap-12 xl:gap-16">
+        <div className="relative mx-auto w-full max-w-[620px] lg:sticky lg:top-24">
+          <div className={`@container mx-auto overflow-hidden rounded-[26px] shadow-[0_14px_36px_-22px_rgba(24,24,27,.35)] @min-[440px]:[&_div.absolute.pointer-events-none]:[zoom:1.65] ${
+            prompt.aspect_ratio === '9:16' ? 'max-w-[min(420px,42vh)]' : ''
+          }`}>
+            <PromptPreviewFrame prompt={prompt} fullBleed />
           </div>
         </div>
 
-        <div className="flex flex-col lg:col-span-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-md bg-[#F4F4F5] px-2.5 py-1 text-[12px] font-medium text-[#52525B]">
-              {prompt.category}
-            </span>
-            <span className="inline-flex items-center rounded-md border border-[#E4E4E7] bg-white px-2.5 py-1 text-[12px] font-medium text-[#52525B]">
-              {prompt.style}
-            </span>
+        <div className="min-w-0 lg:py-2">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <span className="rounded-full bg-zinc-100 px-3 py-1.5">{prompt.style}</span>
             {prompt.is_premium ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF2FF] px-2.5 py-1 text-[12px] font-semibold text-[#0038FF]">
-                <Lock className="h-3 w-3" />
-                Premium
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-amber-800">
+                <Lock className="size-3" /> Premium
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-[12px] font-semibold text-emerald-700">
-                Free
-              </span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700">Free</span>
             )}
           </div>
-
-          <h1 className="mt-4 text-[28px] font-bold leading-tight tracking-[-0.03em] text-[#09090B] sm:text-[32px]">
+          <h1 className="mt-4 text-balance text-[32px] font-extrabold leading-[1.1] tracking-[-0.045em] sm:text-[42px] xl:text-[48px]">
             {prompt.title}
           </h1>
-
-          <p className="mt-3 text-[14.5px] leading-relaxed text-[#52525B]">
-            {prompt.description ||
-              `Verified ${prompt.style.toLowerCase()} creative prompt built for ${prompt.category.toLowerCase()} businesses. Paste directly into ChatGPT or Gemini with your product photo for crisp typography and balanced layout.`}
-          </p>
-
-          <div className="mt-4 flex items-center gap-4 border-y border-[#E4E4E7] py-3 text-[12.5px] text-[#71717A]">
-            <span className="font-mono tabular-nums text-[#09090B]">
-              {formatCopyCount(prompt.copy_count)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Best ratio:{' '}
-              <strong className="font-mono text-[#09090B]">
-                {prompt.aspect_ratio}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>Works in ChatGPT &amp; Gemini</span>
+          {prompt.description && (
+            <p className="mt-4 text-[15px] leading-6 text-zinc-600">{prompt.description}</p>
+          )}
+          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-zinc-600">
+            <span className="flex items-center gap-1.5"><Copy className="size-4" />{formatCopyCount(prompt.copy_count)}</span>
+            <span className="flex items-center gap-1.5"><Ratio className="size-4" />{prompt.aspect_ratio}</span>
+            <span>{prompt.ai_model || 'ChatGPT & Gemini'}</span>
           </div>
 
-          <div className="mt-6">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-[12.5px] font-semibold text-[#09090B]">
-                Full AI Prompt
-              </h2>
-              <span className="font-mono text-[11px] text-[#71717A]">
-                Ready to paste
-              </span>
-            </div>
-            <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-4 font-mono text-[12.5px] leading-[1.7] text-[#27272A]">
+          <section className="mt-7 rounded-3xl bg-[#f5f6fa] p-4 sm:p-6">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Sparkles className="size-5 text-blue-600" /> AI Prompt
+            </h2>
+            <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words pr-2 text-[15px] leading-6 text-zinc-700">
               {prompt.prompt_text}
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                void copyPrompt(prompt);
-              }}
-              className={`inline-flex h-11 items-center gap-2 rounded-lg px-5 text-[13.5px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF] focus-visible:ring-offset-2 ${
-                isCopied
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#0038FF] text-white hover:bg-[#002AD1]'
-              }`}
-            >
-              {isCopied ? (
-                <>
-                  <Check className="h-4 w-4" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  <span>Copy Prompt</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                void toggleFavorite(prompt.id);
-              }}
-              aria-label={isFavorite ? 'Remove favorite' : 'Save favorite'}
-              className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-[13.5px] font-medium transition-colors ${
-                isFavorite
-                  ? 'border-[#0038FF]/30 bg-[#EEF2FF] text-[#0038FF]'
-                  : 'border-[#E4E4E7] bg-white text-[#52525B] hover:bg-[#F4F4F5]'
-              }`}
-            >
-              <Bookmark
-                className="h-4 w-4"
-                fill={isFavorite ? 'currentColor' : 'none'}
-              />
-              <span>{isFavorite ? 'Saved' : 'Save'}</span>
-            </button>
-
-            <Link
-              href="/#product-photo-guide"
-              className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-4 text-[13.5px] font-medium text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#09090B]"
-            >
-              <Camera className="h-4 w-4 text-[#0038FF]" />
-              <span>Photo Tips</span>
-            </Link>
-          </div>
-
-          {/* Sample Product Photos to Upload */}
-          <div className="mt-6 rounded-2xl border border-[#E4E4E7] bg-[#FAFAFA] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Camera className="h-4 w-4 text-[#0038FF]" />
-                <h2 className="text-[13.5px] font-bold text-[#09090B]">
-                  Sample Product Photos to Upload
-                </h2>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                <Lightbulb className="h-3 w-3" />
-                Natural daylight · Plain background
-              </span>
-            </div>
-
-            <p className="mt-1.5 text-[12.5px] text-[#71717A]">
-              Attach a similar photo of your own item in ChatGPT or Gemini, then
-              paste the copied prompt above to generate your final post.
             </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void copyPrompt(prompt);
+                }}
+                className={`inline-flex h-12 flex-1 justify-center items-center gap-2 rounded-full px-2 text-[13.5px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF] focus-visible:ring-offset-2 ${
+                  isCopied
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#066AF2] text-white hover:bg-[#002AD1]'
+                }`}
+              >
+                {isCopied ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    <span>Copy Prompt</span>
+                  </>
+                )}
+              </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  void toggleFavorite(prompt.id);
+                }}
+                aria-label={isFavorite ? 'Remove favorite' : 'Save favorite'}
+                className={`inline-flex h-12 items-center gap-2 rounded-full border px-3 sm:px-5 text-[13.5px] font-medium transition-colors ${
+                  isFavorite
+                    ? 'border-[#0038FF]/30 bg-[#EEF2FF] text-[#0038FF]'
+                    : 'border-[#E4E4E7] bg-white text-[#52525B] hover:bg-[#F4F4F5]'
+                }`}
+              >
+                <Bookmark
+                  className="h-4 w-4"
+                  fill={isFavorite ? 'currentColor' : 'none'}
+                />
+                <span>{isFavorite ? 'Saved' : 'Save'}</span>
+              </button>
+            </div>
+          </section>
+
+          <details className="group mt-4 border-b border-zinc-200 pb-3">
+            <summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-sm font-semibold">
+              <Camera className="size-4" /> Reference photos & tips
+              <ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" />
+            </summary>
+            <p className="mt-2 text-sm leading-6 text-zinc-600">
+              Use natural light and a plain background. Attach your product photo in ChatGPT or Gemini and paste the prompt.{' '}
+              <Link href="/#product-photo-guide" className="font-medium text-blue-600 hover:underline">Photo guide</Link>
+            </p>
             <div className="mt-3.5 grid grid-cols-3 gap-3">
               {samplePhotos.map((sample) => (
                 <div
@@ -398,15 +354,15 @@ export default function PromptDetailPage() {
                 </div>
               ))}
             </div>
-          </div>
+          </details>
         </div>
       </div>
 
       {relatedPrompts.length > 0 && (
         <section className="mt-16 border-t border-[#E4E4E7] pt-10">
-          <div className="mb-5 flex items-center justify-between">
+          <div className="mb-5 flex flex-wrap gap-3 items-center justify-between">
             <h2 className="text-[19px] font-bold tracking-[-0.02em] text-[#09090B]">
-              Related Prompts
+              More like this
             </h2>
             <Link
               href={`/explore?category=${prompt.category_slug}`}

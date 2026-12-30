@@ -52,6 +52,9 @@ export interface Prompt {
   is_premium: boolean;
   is_trending: boolean;
   copy_count: number;
+  ai_model?: string;
+  creator_name?: string;
+  creator_avatar_url?: string;
   image_url: string;
   description?: string;
   prompt_text: string;
