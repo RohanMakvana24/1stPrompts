@@ -1,0 +1,141 @@
+.panel {
+  --bg: #f5f6fa;
+  --paper: white;
+  --ink: #171927;
+  --line: #e2e5ed;
+  --muted: #636b7d;
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+}
+.panel.night {
+  --paper: #1b2031;
+  --bg: #111421;
+  --ink: #f1f4fc;
+  --line: #343b51;
+  --muted: #b1b9ce;
+  color-scheme: dark;
+}
+.panel :is(aside, header, article, dialog) {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 20px;
+}
+.panel aside {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  width: 246px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.panel small {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+}
+.panel aside small {
+  margin: 28px 10px 8px;
+  letter-spacing: 2px;
+}
+.panel :is(header, button, a, .bar) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.panel header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 70px;
+}
+.panel .bar {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.panel :is(button, a, input, select) {
+  border-radius: 9px;
+  padding: 9px 12px;
+  max-width: 100%;
+}
+.panel :is(input, select, button) {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+}
+.panel :is(button, a):hover {
+  background: #ebeaff;
+  color: #4031b5;
+}
+.panel button:disabled {
+  opacity: 0.5;
+}
+.panel .selected,
+.panel .primary {
+  background: #5745d9;
+  color: white;
+}
+.panel article,
+.panel dialog {
+  border-radius: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 3px 6px #15163305;
+}
+.panel dialog {
+  margin: auto;
+  width: min(520px, 94vw);
+  max-height: 88vh;
+}
+.panel dialog::backdrop {
+  background: #11152a88;
+}
+.panel form > label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 14px;
+}
+.panel h1 {
+  font-size: 28px;
+  font-weight: 750;
+  margin-bottom: 24px;
+  letter-spacing: -1px;
+}
+.panel h2 {
+  font-weight: 700;
+  font-size: 17px;
+  margin-bottom: 14px;
+}
+.panel table {
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+}
+.panel :is(td, th) {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.panel th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.panel.shift aside {
+  display: none;
+}
+@media (max-width: 800px) {
+  .panel aside {
+    display: none;
+  }
+  .panel.shift aside {
+    display: flex;
+    position: fixed;
+    top: 70px;
+    height: calc(100dvh - 70px);
+    z-index: 4;
+    overflow: auto;
+    box-shadow: 5px 0 24px #15163325;
+  }
+}
