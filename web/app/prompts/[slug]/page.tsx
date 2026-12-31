@@ -14,7 +14,7 @@ import {
   Sparkles,
   Lock,
 } from 'lucide-react';
-import { PROMPTS, formatCopyCount } from '@/lib/data';
+import { formatCopyCount } from '@/lib/data';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { mapPromptRow } from '@/lib/supabase-data';
 import type { Prompt } from '@/lib/types';
@@ -28,7 +28,9 @@ interface SamplePhotoGuideItem {
   image: string;
 }
 
-function getSamplePhotosForCategory(categorySlug: string): SamplePhotoGuideItem[] {
+function getSamplePhotosForCategory(
+  categorySlug: string
+): SamplePhotoGuideItem[] {
   const s = categorySlug.toLowerCase();
   if (s.includes('salon') || s.includes('beauty')) {
     return [
@@ -111,6 +113,7 @@ export default function PromptDetailPage() {
   const slug = params?.slug;
 
   const {
+    categories,
     isLoadingData,
     prompts,
     favorites,
@@ -120,18 +123,11 @@ export default function PromptDetailPage() {
   } = useApp();
 
   const [remotePrompt, setRemotePrompt] = useState<Prompt | null>(null);
-  const [loading, setLoading] = useState(
-    Boolean(isSupabaseConfigured && slug)
-  );
+  const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && slug));
 
   const localMatch = useMemo(
     () => prompts.find((item) => item.slug === slug) ?? null,
     [prompts, slug]
-  );
-
-  const sampleMatch = useMemo(
-    () => PROMPTS.find((item) => item.slug === slug) ?? null,
-    [slug]
   );
 
   useEffect(() => {
@@ -161,11 +157,21 @@ export default function PromptDetailPage() {
     };
   }, [slug]);
 
-  const prompt = localMatch || remotePrompt || (loading ? null : sampleMatch);
+  const remoteCategory = categories.find(
+    (c) => c.slug === remotePrompt?.category_slug
+  );
+  const prompt = useMemo(
+    () =>
+      localMatch ||
+      (remotePrompt && remoteCategory
+        ? { ...remotePrompt, category: remoteCategory.name }
+        : null),
+    [localMatch, remotePrompt, remoteCategory]
+  );
 
   const relatedPrompts = useMemo(() => {
     if (!prompt) return [];
-    const pool = prompts.length > 0 ? prompts : PROMPTS;
+    const pool = prompts;
     const sameCategory = pool.filter(
       (p) => p.category_slug === prompt.category_slug && p.id !== prompt.id
     );
@@ -176,8 +182,7 @@ export default function PromptDetailPage() {
   }, [prompts, prompt]);
 
   const samplePhotos = useMemo(
-    () =>
-      prompt ? getSamplePhotosForCategory(prompt.category_slug) : [],
+    () => (prompt ? getSamplePhotosForCategory(prompt.category_slug) : []),
     [prompt]
   );
 
@@ -221,8 +226,14 @@ export default function PromptDetailPage() {
 
   return (
     <main className="mx-auto max-w-[1360px] px-4 pb-16 pt-4 sm:px-8 lg:pt-7">
-      <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-3 text-sm text-zinc-500">
-        <Link href="/explore" className="flex items-center gap-2 hover:text-blue-600">
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-5 flex items-center gap-3 text-sm text-zinc-500"
+      >
+        <Link
+          href="/explore"
+          className="flex items-center gap-2 hover:text-blue-600"
+        >
           <ArrowLeft className="size-4" /> Explore
         </Link>
         <span aria-hidden>/</span>
@@ -236,33 +247,47 @@ export default function PromptDetailPage() {
 
       <div className="grid items-start gap-7 lg:grid-cols-2 lg:gap-12 xl:gap-16">
         <div className="relative mx-auto w-full max-w-[620px] lg:sticky lg:top-24">
-          <div className={`@container mx-auto overflow-hidden rounded-[26px] shadow-[0_14px_36px_-22px_rgba(24,24,27,.35)] @min-[440px]:[&_div.absolute.pointer-events-none]:[zoom:1.65] ${
-            prompt.aspect_ratio === '9:16' ? 'max-w-[min(420px,42vh)]' : ''
-          }`}>
+          <div
+            className={`@container mx-auto overflow-hidden rounded-[26px] shadow-[0_14px_36px_-22px_rgba(24,24,27,.35)] @min-[440px]:[&_div.absolute.pointer-events-none]:[zoom:1.65] ${
+              prompt.aspect_ratio === '9:16' ? 'max-w-[min(420px,42vh)]' : ''
+            }`}
+          >
             <PromptPreviewFrame prompt={prompt} fullBleed />
           </div>
         </div>
 
         <div className="min-w-0 lg:py-2">
           <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className="rounded-full bg-zinc-100 px-3 py-1.5">{prompt.style}</span>
+            <span className="rounded-full bg-zinc-100 px-3 py-1.5">
+              {prompt.style}
+            </span>
             {prompt.is_premium ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-amber-800">
                 <Lock className="size-3" /> Premium
               </span>
             ) : (
-              <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700">Free</span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700">
+                Free
+              </span>
             )}
           </div>
           <h1 className="mt-4 text-balance text-[32px] font-extrabold leading-[1.1] tracking-[-0.045em] sm:text-[42px] xl:text-[48px]">
             {prompt.title}
           </h1>
           {prompt.description && (
-            <p className="mt-4 text-[15px] leading-6 text-zinc-600">{prompt.description}</p>
+            <p className="mt-4 text-[15px] leading-6 text-zinc-600">
+              {prompt.description}
+            </p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-zinc-600">
-            <span className="flex items-center gap-1.5"><Copy className="size-4" />{formatCopyCount(prompt.copy_count)}</span>
-            <span className="flex items-center gap-1.5"><Ratio className="size-4" />{prompt.aspect_ratio}</span>
+            <span className="flex items-center gap-1.5">
+              <Copy className="size-4" />
+              {formatCopyCount(prompt.copy_count)}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Ratio className="size-4" />
+              {prompt.aspect_ratio}
+            </span>
             <span>{prompt.ai_model || 'ChatGPT & Gemini'}</span>
           </div>
 
@@ -325,8 +350,14 @@ export default function PromptDetailPage() {
               <ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" />
             </summary>
             <p className="mt-2 text-sm leading-6 text-zinc-600">
-              Use natural light and a plain background. Attach your product photo in ChatGPT or Gemini and paste the prompt.{' '}
-              <Link href="/#product-photo-guide" className="font-medium text-blue-600 hover:underline">Photo guide</Link>
+              Use natural light and a plain background. Attach your product
+              photo in ChatGPT or Gemini and paste the prompt.{' '}
+              <Link
+                href="/#product-photo-guide"
+                className="font-medium text-blue-600 hover:underline"
+              >
+                Photo guide
+              </Link>
             </p>
             <div className="mt-3.5 grid grid-cols-3 gap-3">
               {samplePhotos.map((sample) => (

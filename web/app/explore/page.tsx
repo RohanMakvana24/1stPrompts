@@ -10,10 +10,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import {
-  ASPECT_RATIOS,
-  DESIGN_STYLES,
-} from '@/lib/data';
+import { ASPECT_RATIOS, DESIGN_STYLES } from '@/lib/data';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { mapPromptRow } from '@/lib/supabase-data';
 import type { Prompt } from '@/lib/types';
@@ -31,11 +28,13 @@ function ExploreContent({
   initialCategory: string;
   initialQuery: string;
 }) {
-
   const {
     isLoadingData,
     prompts,
     categories,
+    catalogTags,
+    categoriesError,
+    retryCategories,
     favorites,
     copiedId,
     searchQuery,
@@ -47,6 +46,7 @@ function ExploreContent({
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialCategory && initialCategory !== 'all' ? [initialCategory] : []
   );
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [selectedRatios, setSelectedRatios] = useState<string[]>([]);
   const [accessType, setAccessType] = useState<AccessFilter>('all');
@@ -159,6 +159,7 @@ function ExploreContent({
 
   const clearAllFilters = () => {
     setSelectedCategories([]);
+    setSelectedTags([]);
     setSelectedStyles([]);
     setSelectedRatios([]);
     setAccessType('all');
@@ -168,6 +169,7 @@ function ExploreContent({
 
   const activeFilterCount =
     selectedCategories.length +
+    selectedTags.length +
     selectedStyles.length +
     selectedRatios.length +
     (accessType !== 'all' ? 1 : 0);
@@ -226,11 +228,22 @@ function ExploreContent({
     sortBy,
   ]);
 
-  const displayedPrompts =
+  const filteredSource =
     isSupabaseConfigured && supabaseResults !== null
       ? supabaseResults
       : clientFiltered;
 
+  const bySlug = new Map(categories.map((c) => [c.slug, c]));
+  const displayedPrompts = filteredSource.flatMap((p) => {
+    const category = bySlug.get(p.category_slug);
+    if (!category) return [];
+    if (
+      selectedTags.length &&
+      !selectedTags.some((t) => category.prompt_tags?.[p.slug]?.includes(t))
+    )
+      return [];
+    return [{ ...p, category: category.name }];
+  });
   const loading = isLoadingData || queryLoading;
 
   const filterPanel = (
@@ -282,6 +295,31 @@ function ExploreContent({
         </div>
       </div>
 
+      {categoriesError && (
+        <button onClick={() => void retryCategories()}>
+          Retry loading categories
+        </button>
+      )}
+      {catalogTags.some((t) => t.usage_count > 0) && (
+        <fieldset className="flex flex-wrap gap-2">
+          <legend className="mb-2 text-xs font-semibold">Tags</legend>
+          {catalogTags
+            .filter((t) => t.usage_count > 0)
+            .map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                aria-pressed={selectedTags.includes(t.slug)}
+                className="border rounded-full px-3 py-1.5 text-xs border-zinc-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
+                onClick={() =>
+                  toggleItem(selectedTags, t.slug, setSelectedTags)
+                }
+              >
+                {t.name}
+              </button>
+            ))}
+        </fieldset>
+      )}
       {/* Design Style */}
       <div className="border-t border-[#E4E4E7] pt-4">
         <p className="mb-2.5 text-[12px] font-semibold text-[#09090B]">
@@ -371,8 +409,8 @@ function ExploreContent({
             Explore Prompts
           </h1>
           <p className="mt-1 text-[14px] text-[#71717A]">
-            Filter verified social media ad templates by niche, style, ratio, and
-            access tier.
+            Filter verified social media ad templates by niche, style, ratio,
+            and access tier.
           </p>
         </div>
 

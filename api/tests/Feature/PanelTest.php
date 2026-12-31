@@ -2,11 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ResetPasswordMail;
+use App\Mail\VerifyEmailMail;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -31,12 +32,14 @@ class PanelTest extends TestCase
 
     public function test_registration()
     {
+        Mail::fake();
         $body = ['name' => 'Alice', 'email' => 'alice@example.com', 'password' => 'MyTesting123!', 'password_confirmation' => 'MyTesting123!'];
         $this->postJson('/api/auth/register', $body + ['role' => 'Admin'])->assertUnprocessable();
         $this->postJson('/api/auth/register', $body)->assertSuccessful()->assertJsonPath('data.is_admin', false);
-        $this->getJson('/api/auth/me')->assertOk();
-        $this->getJson('/api/admin/dashboard')->assertForbidden();
-        $this->postJson('/api/auth/logout')->assertSuccessful();
+        // Registration never authenticates the customer.
+        $this->getJson('/api/auth/me')->assertUnauthorized();
+        $this->assertGuest('web');
+        Mail::assertSent(VerifyEmailMail::class);
     }
 
     public function test_login()
@@ -73,11 +76,11 @@ class PanelTest extends TestCase
 
     public function test_recovery()
     {
-        Notification::fake();
+        Mail::fake();
         $user = $this->actor('User');
         $this->postJson('/api/auth/forgot-password', ['email' => $user->email])->assertOk();
-        $notice = Notification::sent($user, ResetPassword::class)->first();
-        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => $notice->token, 'password' => 'RandomTestPass!314', 'password_confirmation' => 'RandomTestPass!314'])->assertOk();
+        $mail = Mail::sent(ResetPasswordMail::class)->first();
+        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => $mail->token, 'password' => 'RandomTestPass!314', 'password_confirmation' => 'RandomTestPass!314'])->assertOk();
         $this->assertTrue(Hash::check('RandomTestPass!314', $user->fresh()->password));
     }
 

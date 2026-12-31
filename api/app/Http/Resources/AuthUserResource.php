@@ -25,6 +25,12 @@ class AuthUserResource extends UserResource
         $data['external_auth_id'] = $this->resource->external_auth_id;
         $data['external_auth_provider'] = $this->resource->external_auth_provider;
 
+        // The customer can see the connected Google email on their own
+        // profile. Provider IDs and tokens are never exposed.
+        $data['google_email'] = $this->resource->hasGoogleConnection()
+            ? $this->resource->google_email
+            : null;
+
         return $data;
     }
 }

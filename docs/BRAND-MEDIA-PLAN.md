@@ -1,4 +1,4 @@
-# 1stPrompt | My Media and personalized prompts
+ # 1stPrompt | My Media and personalized prompts
 
 **Status** — Proposed feature, planning only. All new backend work belongs in Laravel. The existing Next.js app provides the interface.
 

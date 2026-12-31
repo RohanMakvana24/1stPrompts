@@ -1,32 +1,50 @@
 # 1stPrompts development roadmap
 
 Phase 1 established the Next.js website and admin UI in `web/` and the Laravel API in `api/`.
-All phases use MySQL Server for application data. Keep one login for staff and customers.
+All phases use Neon PostgreSQL (`DB_CONNECTION=pgsql`) for application data.
+Keep one login for staff and customers.
 
 ## Phase 2 — Authentication and admin panel
 
-**Open requirement: use MySQL Server only.** MariaDB on port 3307 was a temporary
-workaround after the original XAMPP instance crashed. The switch to MySQL is pending.
+PostgreSQL is the selected database. Preserve the current connection and data.
+Phase 1 authentication is implemented in the existing Sanctum, Next.js and
+Spatie setup. See [Authentication](AUTHENTICATION.md) for the full flow.
 
-- [ ] Back up the temporary data and preserve the original database files. Review both sources before importing any records.
-- [ ] Configure Laravel to connect to MySQL Server using the mysql driver and the 1stprompts database. Verify the server product with SELECT VERSION() and @@version_comment.
-- [ ] Run migrations and seed roles. Verify account counts, permissions, login redirects, logout, dashboard and activity logs against MySQL. Run integration tests on a separate MySQL test database.
-- [ ] Configure and test Google sign-in, verification emails and password reset delivery.
+- [x] Phase 1 authentication: registration, mandatory email verification with
+automatic login, resend cooldown, login rules, password recovery, branded
+Laravel Blade email templates, Brevo SMTP configuration and activity logging.
+- [ ] Run the new incremental migration (`email_verification_tokens` and
+`users.welcome_email_sent_at`) against the shared Neon database after a backup.
+- [ ] Provide Brevo SMTP credentials (`MAIL_USERNAME`, `MAIL_PASSWORD`,
+`MAIL_FROM_ADDRESS`) and verify real email delivery.
+- [x] Implement Phase 2 Google OAuth: customer signup/login, secure account
+linking, recent authentication, profile connected accounts, set password,
+disconnect protection, admin provider visibility/filtering, migration and
+mocked automated tests. See [Google OAuth setup](GOOGLE-OAUTH-SETUP.md).
+- [ ] Owner configures real Google credentials and completes browser testing;
+apply the new Google fields migration after a Neon backup.
 - [ ] Reconcile existing Supabase identities, favourites, copy history and subscription entitlements before live cutover.
 
 See [Authentication](AUTHENTICATION.md) and [Admin panel](ADMIN-PANEL.md).
 
 ## Phase 3 — Categories and tags
 
-- [ ] Inventory existing categories, tags, slugs and prompt references.
-- [ ] Add MySQL tables, Laravel policies and APIs, and Next.js admin forms for creation, editing, ordering and visibility.
-- [ ] Verify unique slugs, permission checks and safe handling of categories or tags still used by prompts.
+- [x] Inventory existing categories, tags, slugs and prompt references.
+- [x] Add PostgreSQL tables, Laravel policies and APIs, and Next.js admin forms for creation, editing, ordering and visibility.
+- [x] Verify unique slugs, permission checks and safe handling of categories or tags still used by prompts.
 
 ## Phase 4 — Prompt management
 
-- [ ] Map existing prompt fields, preview images, categories, tags, ratios and free or premium access.
-- [ ] Add admin search, creation, editing, preview, draft and publishing controls.
+- [x] Phase 4.1: PostgreSQL-compatible schema (`prompts`, `prompt_versions`, `prompt_images`, `prompt_tag`), enums, Eloquent models, version isolation, partial unique primary image index, `PromptPolicy`, RBAC permission sync, factories, isolated tests, and documentation. See [Prompt management](PROMPT-MANAGEMENT.md).
+- [x] Phase 4.1 migrations applied to the shared Neon database.
+- [x] Phase 4.2: Admin prompt REST APIs, FormRequest validation, API Resources, `PromptService`, `PromptSlugService`, optimistic concurrency, draft/published version isolation, publishing workflow, bulk actions, reordering, stats, activity logging, and feature tests.
+- [x] Synced prompt permissions on Neon and verified Editor cannot publish or delete.
+- [x] Phase 4.3: Prompt preview image upload/replace/reorder/delete/primary APIs, local public + private storage layout, `ImageProcessingService`/`MediaStorageService`/`PromptImageService`, version-aware draft/published image isolation, publishing validation, physical image duplication on duplicate, authorized private previews, additive migration, `prompts:cleanup-images`, activity logs, and isolated tests. See [Prompt management](PROMPT-MANAGEMENT.md).
+- [x] Applied the Phase 4.3 additive migration (`2026_12_31_200500_add_prompt_image_storage_fields`) to Neon in batch 6.
+- [x] Phase 4.4 — Admin prompt list and grid, search, filters, pagination, previews, trash and bulk actions.
+- [ ] Phase 4.5 — [Editor QA and open fixes](PHASE-4-HANDOFF.md). Implemented UI for Admin prompt create/edit workspace (`/admin/prompts/new`, `/admin/prompts/[id]/edit`), preview image gallery & uploader with real XHR progress, live desktop/mobile card preview, publishing/scheduling controls, SEO preview, version history drawer with diff & restore, `edit_token` optimistic concurrency, and unsaved changes protection.
 - [ ] Verify unpublished prompts stay private and existing public links remain valid.
+- [ ] Phase 4.6 [implementation plan](PHASE-4-HANDOFF.md) — Migrate the 9 existing `catalog_prompt_refs` entries into `prompts` and switch usage counts / delete protection cleanly.
 
 ## Phase 5 — Dynamic customization builder
 

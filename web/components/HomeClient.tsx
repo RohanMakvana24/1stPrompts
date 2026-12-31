@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Flame } from 'lucide-react';
-import { PROMPTS } from '@/lib/data';
+
 import { useApp } from './AppProvider';
 import HeroSection from './HeroSection';
 import PromptCard from './PromptCard';
@@ -18,6 +18,8 @@ import SocialProofAndCta from './SocialProofAndCta';
 export default function HomeClient() {
   const {
     isLoadingData,
+    categoriesError,
+    retryCategories,
     setSearchQuery,
     prompts,
     categories,
@@ -27,24 +29,18 @@ export default function HomeClient() {
     toggleFavorite,
   } = useApp();
 
-  // Keep curated sample prompts visible whenever the Supabase catalog is empty
-  // so the homepage never looks blank during preview or initial setup.
-  const displayPrompts = useMemo(
-    () => (prompts.length > 0 ? prompts : PROMPTS),
-    [prompts]
-  );
-
+  const displayPrompts = prompts;
   const [filter, setFilter] = useState('all');
   const filters = useMemo(() => {
     const options = new Map([['all', 'All']]);
     if (displayPrompts.some((prompt) => prompt.is_trending)) {
       options.set('trending', 'Trending');
     }
-    for (const prompt of displayPrompts) {
-      if (prompt.category_slug) options.set(prompt.category_slug, prompt.category);
+    for (const category of categories) {
+      if (category.slug !== 'all') options.set(category.slug, category.name);
     }
     return options;
-  }, [displayPrompts]);
+  }, [displayPrompts, categories]);
 
   const activeFilter = filters.has(filter) ? filter : 'all';
   const filteredPrompts = displayPrompts.filter((prompt) => {
@@ -77,7 +73,9 @@ export default function HomeClient() {
                   onClick={() => setFilter(slug)}
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-zinc-100 px-4 text-[13px] font-semibold text-zinc-600 transition hover:bg-zinc-200 focus-visible:outline-offset-[-3px] aria-pressed:bg-zinc-950 aria-pressed:text-white"
                 >
-                  {slug === 'trending' && <Flame className="size-4 text-orange-500" />}
+                  {slug === 'trending' && (
+                    <Flame className="size-4 text-orange-500" />
+                  )}
                   {label}
                 </button>
               ))}
@@ -85,9 +83,14 @@ export default function HomeClient() {
 
             <div className="ml-auto flex shrink-0 items-center gap-3">
               <Link
-                href={activeFilter === 'all' || activeFilter === 'trending'
-                  ? '/explore'
-                  : { pathname: '/explore', query: { category: activeFilter } }}
+                href={
+                  activeFilter === 'all' || activeFilter === 'trending'
+                    ? '/explore'
+                    : {
+                        pathname: '/explore',
+                        query: { category: activeFilter },
+                      }
+                }
                 onClick={() => setSearchQuery('')}
                 className="text-[13px] font-semibold text-zinc-600 hover:text-black"
               >
@@ -127,7 +130,16 @@ export default function HomeClient() {
         <ProductPhotoGuideSection />
 
         {/* 6. Browse Prompts by Business Type (6-Card Grid) */}
-        <BusinessCategoriesGrid categories={categories} />
+        {categoriesError ? (
+          <button
+            className="block mx-auto p-6"
+            onClick={() => void retryCategories()}
+          >
+            Categories unavailable · Try again
+          </button>
+        ) : (
+          <BusinessCategoriesGrid categories={categories} />
+        )}
 
         {/* 7. Best Results Tips Strip */}
         <BestResultsTips />

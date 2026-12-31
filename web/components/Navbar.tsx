@@ -6,6 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
+  Crown,
+  LogOut,
+  UserRound,
   LayoutDashboard,
   Menu,
   MessageSquare,
@@ -13,6 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import UserAvatar from "./UserAvatar";
+
+const accountRow =
+  "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[13px] font-medium text-[#27272A] transition-colors hover:bg-[#F4F6FA] focus-visible:outline-2 focus-visible:outline-[#0038FF] sm:min-h-10 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-[#626875]";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -25,7 +32,6 @@ export default function Navbar() {
     user,
     setFavoritesModalOpen,
     setFeedbackModalOpen,
-    setDocsModalOpen,
     signOut,
   } = useApp();
 
@@ -158,7 +164,24 @@ export default function Navbar() {
           </Link>
 
           {user.isSignedIn && (
-            <div className="relative" ref={profileRef}>
+            <div
+              className="relative"
+              ref={profileRef}
+              onKeyDown={(event) => {
+                if (profileOpen && event.key === "Escape") {
+                  setProfileOpen(false);
+                  profileRef.current?.querySelector("button")?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                if (
+                  event.relatedTarget &&
+                  !event.currentTarget.contains(event.relatedTarget)
+                ) {
+                  setProfileOpen(false);
+                }
+              }}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -167,19 +190,14 @@ export default function Navbar() {
                 }}
                 aria-label="Account menu"
                 aria-expanded={profileOpen}
-                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#E4E4E7] bg-[#F4F4F5] text-[11px] font-semibold text-[#09090B] transition-colors hover:border-[#D4D4D8] hover:bg-[#E4E4E7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF]"
               >
-                {user.avatar_url ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={user.avatar_url}
-                    alt={user.name}
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <span>{user.initials}</span>
-                )}
+                <UserAvatar
+                  name={user.name}
+                  src={user.avatar_url}
+                  size={32}
+                  className="border-0"
+                />
               </button>
               <AnimatePresence>
                 {profileOpen && (
@@ -188,96 +206,106 @@ export default function Navbar() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.98 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute -right-11 sm:right-0 mt-2 w-60 rounded-xl border border-[#E4E4E7] bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(9,9,11,0.12)]"
+                    className="absolute -right-11 top-full mt-3 max-h-[calc(100dvh-5rem)] w-[min(18rem,calc(100vw-2rem))] origin-top-right overflow-y-auto overscroll-contain rounded-2xl border border-black/10 bg-white p-2 shadow-[0_12px_40px_-8px_rgba(15,23,42,0.18)] lg:right-0"
                   >
-                    <div className="border-b border-[#E4E4E7] px-3 py-2">
-                      <p className="truncate text-[13px] font-semibold text-[#09090B]">
-                        {user.isSignedIn ? user.name : "Guest Visitor"}
-                      </p>
-                      <p className="mt-0.5 text-[12px] tabular-nums text-[#71717A]">
-                        {user.plan === "pro"
-                          ? "Pro Plan · Unlimited copies"
-                          : `${freeCopies} of ${maxFreeCopies} daily copies left`}
-                      </p>
+                    <div className="flex items-center gap-3 rounded-xl bg-[#F4F7FF] p-3">
+                      <UserAvatar
+                        name={user.name}
+                        src={user.avatar_url}
+                        size={40}
+                        className="bg-white text-[#0038FF]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className="truncate text-sm font-bold text-[#09090B]"
+                          title={user.name}
+                        >
+                          {user.name}
+                        </p>
+                        <p className="mt-1 text-xs tabular-nums text-[#525866]">
+                          {user.plan === "pro"
+                            ? "Pro Plan · Unlimited copies"
+                            : `${freeCopies} of ${maxFreeCopies} daily copies left`}
+                        </p>
+                      </div>
                     </div>
-                    <div className="mt-1 flex flex-col gap-0.5">
+                    <div className="py-1.5">
                       <Link
-                        href="/pricing"
-                        onClick={() => setProfileOpen(false)}
-                        className="rounded-lg px-3 py-2 text-sm font-semibold text-[#0038FF] sm:hidden"
-                      >
-                        {user.plan === "pro" ? "Pro Plan" : "Go Premium"}
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          setFavoritesModalOpen(true);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-[#09090B] hover:bg-[#F4F4F5]"
-                      >
-                        <Bookmark className="h-3.5 w-3.5 text-[#71717A]" />
-                        Saved prompts ({favorites.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          setFeedbackModalOpen(true);
-                        }}
-                        className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-[#F4F4F5]"
-                      >
-                        <MessageSquare className="size-3.5 text-[#71717A]" />
-                        Feedback
-                      </button>
-                      <Link
-                        className="block px-3 py-2 text-sm"
                         href="/profile"
                         onClick={() => setProfileOpen(false)}
+                        className={accountRow}
                       >
+                        <UserRound />
                         My profile
                       </Link>
                       <Link
                         href="/dashboard"
                         onClick={() => setProfileOpen(false)}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] text-[#09090B] hover:bg-[#F4F4F5]"
+                        className={accountRow}
                       >
-                        <LayoutDashboard className="h-3.5 w-3.5 text-[#71717A]" />
-                        <span>Dashboard</span>
+                        <LayoutDashboard />
+                        Dashboard
                       </Link>
                       {isAdmin && (
                         <Link
                           href="/admin"
                           onClick={() => setProfileOpen(false)}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] text-[#09090B] hover:bg-[#F4F4F5]"
+                          className={accountRow}
                         >
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#0038FF]" />
-                          <span>Admin Dashboard</span>
+                          <ShieldCheck />
+                          Admin Dashboard
                         </Link>
                       )}
                       <button
                         type="button"
+                        className={accountRow}
                         onClick={() => {
                           setProfileOpen(false);
-                          setDocsModalOpen(true);
+                          setFavoritesModalOpen(true);
                         }}
-                        className="w-full rounded-lg px-3 py-1.5 text-left text-[13px] text-[#09090B] hover:bg-[#F4F4F5]"
                       >
-                        Docs &amp; Supabase Schema
+                        <Bookmark />
+                        Saved prompts
+                        <span className="ml-auto min-w-6 rounded-full bg-[#EAF0FF] px-2 py-0.5 text-center text-xs font-semibold tabular-nums text-[#0038FF]">
+                          {favorites.length}
+                        </span>
                       </button>
-                      <div className="my-1 border-t border-[#E4E4E7]" />
+                      <div className="sm:hidden">
+                        <Link
+                          href="/pricing"
+                          onClick={() => setProfileOpen(false)}
+                          className={accountRow}
+                        >
+                          <Crown />
+                          {user.plan === "pro" ? "Pro Plan" : "Go Premium"}
+                        </Link>
+                      </div>
+                    </div>
+                    <div className="border-y border-zinc-100 py-1.5">
                       <button
                         type="button"
-                        onClick={async () => {
+                        className={accountRow}
+                        onClick={() => {
                           setProfileOpen(false);
-                          await signOut();
-                          router.push("/login");
+                          setFeedbackModalOpen(true);
                         }}
-                        className="w-full rounded-lg px-3 py-1.5 text-left text-[13px] text-[#71717A] hover:bg-[#F4F4F5] hover:text-[#09090B]"
                       >
-                        Sign Out
+                        <MessageSquare />
+                        Feedback
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      className="mt-1.5 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-[13px] font-medium text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-700 sm:min-h-10"
+                      onClick={async () => {
+                        setProfileOpen(false);
+                        await signOut();
+                        router.push("/login");
+                      }}
+                    >
+                      <LogOut size={16} />
+                      Sign out
+                    </button>
                   </motion.div>
                 )}
               </AnimatePresence>

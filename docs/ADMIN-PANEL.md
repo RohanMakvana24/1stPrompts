@@ -2,14 +2,31 @@
 
 The panel uses web/app/admin and AppProvider. The Laravel API uses Sanctum,
 Socialite, Spatie Permission and Activitylog. See composer.lock and package-lock.json
-for pinned versions. Users have status, profile, last login and external identity
-fields. Roles and activity events use separate tables.
+for pinned versions. Users have status, profile, last login, email verification
+fields and external identity fields. Roles and activity events use separate tables.
+
+Customer management shows the effective avatar (uploaded avatar, then Google
+photo, then initials), name, email, Active / Inactive status, a Verified /
+Unverified badge with the verification date, authentication provider badge,
+Google connected status, registration date and last login date. Provider
+badges are Email, Google and Email + Google, derived from trusted backend
+fields (`google_id` and `password_configured`). The customer listing has a
+provider filter for All providers, Email, Google and Email + Google. Customer
+details show authentication provider, Google connected status, email
+verification, account status, registration date and last login. Provider IDs,
+passwords, hashes, tokens and Google secrets are never returned by admin APIs.
+
+Authentication events (registration, verification requested, email verified,
+login, logout, password reset, password changed, Google registration/login,
+Google connect/disconnect/reauth, local password configured, Google failures
+and provider conflicts) are written to the existing activity log without
+secrets. Phase 2 documentation: [Google OAuth setup](GOOGLE-OAUTH-SETUP.md).
 
 ## Local setup
 
-Phase 2 requires MySQL Server for development and production. The temporary
-MariaDB instance on port 3307 remains a pending migration. See the
-[project roadmap](ROADMAP.md) before changing the database connection.
+The application uses Neon PostgreSQL (`DB_CONNECTION=pgsql`). Preserve the
+current connection and data. See the [project roadmap](ROADMAP.md) before
+changing the database connection.
 
 Once MySQL is configured and existing data is backed up, run from api
 
@@ -37,5 +54,11 @@ Grant admin.access and dashboard.view to roles that need the overview.
 
 Run php artisan test from api with the isolated SQLite configuration.
 Run npm run build from web. Check login, refresh, authorization, status,
-profile changes, registration and logout in a separate browser session.
-Verify Google and outbound email with configured provider credentials before launch.
+profile changes, registration, verification, Google connect/disconnect and
+logout in a separate browser session. See [Authentication](AUTHENTICATION.md)
+for the auth flows and [Google OAuth setup](GOOGLE-OAUTH-SETUP.md) for Google
+Cloud, environment and browser testing steps.
+
+## Categories and tags
+
+See [Categories and tags](CATEGORIES-TAGS.md) for admin controls, permissions, data import and cover storage.

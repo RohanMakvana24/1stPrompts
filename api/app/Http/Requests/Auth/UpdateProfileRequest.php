@@ -33,6 +33,10 @@ class UpdateProfileRequest extends FormRequest
             'password' => ['prohibited'],
             'password_confirmation' => ['prohibited'],
             'avatar' => ['prohibited'],
+            'google_id' => ['prohibited'],
+            'google_email' => ['prohibited'],
+            'google_avatar_url' => ['prohibited'],
+            'password_configured' => ['prohibited'],
         ];
     }
 }

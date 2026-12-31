@@ -9,23 +9,31 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, API_URL, type Account } from "@/lib/api";
+import {
+  api,
+  API_URL,
+  getApiErrorCode,
+  getApiFieldErrors,
+  type Account,
+} from "@/lib/api";
+import {
+  mapApiCategory,
+  type PublicTag,
+  type PublicCategory,
+} from "@/lib/taxonomy";
+import { oauthSuccessMessage } from "@/lib/oauth";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Check } from "lucide-react";
-import {
-  CATEGORIES,
-  FREE_COPIES_LIMIT,
-  PROMPTS,
-  getTodayIST,
-} from "@/lib/data";
+import { AlertCircle, Check, Info } from "lucide-react";
+
+export type ToastType = "success" | "error" | "info";
+import { FREE_COPIES_LIMIT, PROMPTS, getTodayIST } from "@/lib/data";
 import {
   getIstDayStartIso,
   isSupabaseConfigured,
   supabase,
 } from "@/lib/supabase";
 import {
-  mapCategoryRow,
   mapCopyLogRow,
   mapPromptRow,
   normalizeRpcCopyResult,
@@ -47,6 +55,7 @@ interface AppContextValue {
   reloadAccount: () => Promise<void>;
   prompts: Prompt[];
   categories: Category[];
+  catalogTags: PublicTag[];
   users: AdminUserRecord[];
   favorites: string[];
   copyHistory: CopyHistoryEntry[];
@@ -70,6 +79,9 @@ interface AppContextValue {
   togglePromptTrending: (prompt: Prompt) => Promise<void>;
   togglePromptPremium: (prompt: Prompt) => Promise<void>;
   refreshData: () => Promise<void>;
+  /** Public category listing failed to load; the site never falls back to sample data. */
+  categoriesError: string | null;
+  retryCategories: () => Promise<void>;
   refreshUserActivity: () => Promise<void>;
   upgradeToPro: () => Promise<void>;
   downgradeToFree: () => Promise<void>;
@@ -80,15 +92,27 @@ interface AppContextValue {
     email: string,
     password: string,
     remember?: boolean,
-  ) => Promise<{ error?: string; admin?: boolean }>;
+  ) => Promise<{
+    error?: string;
+    admin?: boolean;
+    code?: string;
+    fieldErrors?: Record<string, string>;
+    googleLinkPending?: { email: string } | null;
+  }>;
   signUpWithPassword: (
     email: string,
     password: string,
     fullName?: string,
-  ) => Promise<{ error?: string; needsConfirmation?: boolean }>;
+    confirmPassword?: string,
+  ) => Promise<{
+    error?: string;
+    success?: boolean;
+    verificationEmailSent?: boolean;
+    fieldErrors?: Record<string, string>;
+  }>;
   signOut: () => Promise<void>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
-  showToast: (message: string) => void;
+  showToast: (message: string, type?: ToastType) => void;
   // Global modals
   pricingModalOpen: boolean;
   setPricingModalOpen: (open: boolean, outOfCopies?: boolean) => void;
@@ -137,9 +161,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [prompts, setPrompts] = useState<Prompt[]>(
     isSupabaseConfigured ? [] : PROMPTS,
   );
-  const [categories, setCategories] = useState<Category[]>(
-    isSupabaseConfigured ? [] : CATEGORIES,
-  );
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [catalogTags, setCatalogTags] = useState<PublicTag[]>([]);
+  const [loadingCategories, setLoadingCategories] = useState(true);
+  const taxonomyRequest = useRef<AbortController | null>(null);
+  const publicPrompts = useMemo(() => {
+    const names = new Map(categories.map((c) => [c.slug, c.name]));
+    return prompts.flatMap((p) => {
+      const category = names.get(p.category_slug);
+      return category ? [{ ...p, category }] : [];
+    });
+  }, [prompts, categories]);
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [copyHistory, setCopyHistory] = useState<CopyHistoryEntry[]>([]);
@@ -161,7 +194,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [accountId]);
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    type: ToastType;
+  } | null>(null);
 
   const [pricingModalOpen, setPricingOpenState] = useState(false);
   const [outOfCopiesReason, setOutOfCopiesReason] = useState(false);
@@ -172,11 +208,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
-  }, []);
+  const showToast = useCallback(
+    (message: string, type: ToastType = "success") => {
+      setToast({ message, type });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToast(null), 3600);
+    },
+    [],
+  );
 
   const setPricingModalOpen = useCallback(
     (open: boolean, outOfCopies = false) => {
@@ -272,24 +311,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // Public taxonomy always comes from the Laravel API. There is no static
+  // sample fallback: a failed load surfaces an error the UI can retry.
+  const refreshCategories = useCallback(async () => {
+    taxonomyRequest.current?.abort();
+    const request = new AbortController();
+    taxonomyRequest.current = request;
+    const signal = request.signal;
+    setLoadingCategories(true);
+    setCategoriesError(null);
+    try {
+      const [res, tags] = await Promise.all([
+        api.get<{ data: PublicCategory[] }>("categories", { signal }),
+        api.get<{ data: PublicTag[] }>("tags", { signal }),
+      ]);
+      if (signal.aborted) return;
+      const mapped = res.data.map(mapApiCategory);
+      setCatalogTags(tags.data);
+      setCategories([
+        {
+          id: "cat-home",
+          name: "Home",
+          slug: "all",
+          icon: "home",
+          description: "All curated prompt templates",
+          prompt_count: mapped.reduce((total, category) => total + category.prompt_count, 0),
+          sort_order: 0,
+          is_active: true,
+          is_featured: false,
+        },
+        ...mapped,
+      ]);
+    } catch (e) {
+      if (signal.aborted) return;
+      setCategories([]);
+      setCatalogTags([]);
+      setCategoriesError(
+        (e as Error).message || "Could not load categories right now.",
+      );
+    } finally {
+      if (!signal.aborted) setLoadingCategories(false);
+    }
+  }, []);
+
   // Fetch public catalog (categories + prompts) from Supabase
   const refreshData = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) return;
     setIsLoadingData(true);
     try {
-      const [
-        { data: catRows, error: catErr },
-        { data: promptRows, error: prmErr },
-      ] = await Promise.all([
-        supabase
-          .from("categories")
-          .select("*")
-          .order("sort_order", { ascending: true }),
-        supabase
-          .from("prompts")
-          .select("*, categories(id, name, slug)")
-          .order("copy_count", { ascending: false }),
-      ]);
+      const { data: promptRows, error: prmErr } = await supabase
+        .from("prompts")
+        .select("*, categories(id, name, slug)")
+        .order("copy_count", { ascending: false });
 
       const mappedPrompts =
         !prmErr && Array.isArray(promptRows)
@@ -298,42 +371,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (mappedPrompts !== null) {
         setPrompts(mappedPrompts);
-      }
-
-      if (!catErr && Array.isArray(catRows)) {
-        const countBySlug = new Map<string, number>();
-        if (mappedPrompts) {
-          for (const p of mappedPrompts) {
-            countBySlug.set(
-              p.category_slug,
-              (countBySlug.get(p.category_slug) ?? 0) + 1,
-            );
-          }
-        }
-        const mappedCats = catRows.map((r) => {
-          const cat = mapCategoryRow(r as Record<string, unknown>);
-          return {
-            ...cat,
-            prompt_count: countBySlug.get(cat.slug) ?? cat.prompt_count,
-          };
-        });
-        const hasAll = mappedCats.some((c) => c.slug === "all");
-        setCategories(
-          hasAll
-            ? mappedCats
-            : [
-                {
-                  id: "cat-home",
-                  name: "Home",
-                  slug: "all",
-                  icon: "home",
-                  description: "All curated prompt templates",
-                  prompt_count: mappedPrompts ? mappedPrompts.length : 0,
-                  sort_order: 0,
-                },
-                ...mappedCats,
-              ],
-        );
       }
     } catch {
       // Fallback smoothly without crashing preview
@@ -362,6 +399,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (account?.external_auth_id)
       queueMicrotask(() => void refreshUserActivity());
   }, [account?.external_auth_id, refreshUserActivity]);
+  // Public taxonomy from the Laravel API (always, regardless of Supabase).
+  useEffect(() => {
+    queueMicrotask(() => void refreshCategories());
+    const refresh = () => void refreshCategories();
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      taxonomyRequest.current?.abort();
+    };
+  }, [refreshCategories]);
+
   // Initial hydration: Supabase when configured, else localStorage preview fallback
   useEffect(() => {
     if (isSupabaseConfigured && supabase) {
@@ -937,6 +985,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       alive = false;
     };
   }, [apply]);
+  // Show Google OAuth success toasts from fixed server query flags and strip
+  // them so a refresh never repeats the message.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const oauth = params.get("oauth");
+    if (!oauth) return;
+    const message = oauthSuccessMessage(oauth);
+    if (message) queueMicrotask(() => showToast(message, "success"));
+    params.delete("oauth");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      window.location.pathname +
+        (query ? "?" + query : "") +
+        window.location.hash,
+    );
+  }, [showToast]);
   const signIn = useCallback(() => router.push("/login"), [router]);
   const signInWithGoogle = useCallback(async () => {
     location.assign(API_URL + "/auth/google/redirect");
@@ -945,14 +1012,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const authenticate = useCallback(
     async (path: string, body: object) => {
       try {
-        const { data } = await api.post<{ data: Account }>(
-          "auth/" + path,
-          body,
-        );
-        apply(data);
-        return { admin: data.is_admin };
+        const result = await api.post<{
+          data: Account;
+          google_link_pending?: { email: string } | null;
+        }>("auth/" + path, body);
+        apply(result.data);
+        return {
+          admin: result.data.is_admin,
+          googleLinkPending: result.google_link_pending ?? null,
+        };
       } catch (e) {
-        return { error: (e as Error).message };
+        return {
+          error: (e as Error).message,
+          code: getApiErrorCode(e),
+          fieldErrors: getApiFieldErrors(e),
+        };
       }
     },
     [apply],
@@ -962,15 +1036,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authenticate("login", { email, password, remember }),
     [authenticate],
   );
+  // Registration never authenticates the customer. They must verify first.
   const signUpWithPassword = useCallback(
-    (email: string, password: string, name?: string) =>
-      authenticate("register", {
-        name: name || email.split("@")[0],
-        email,
-        password,
-        password_confirmation: password,
-      }),
-    [authenticate],
+    async (
+      email: string,
+      password: string,
+      name?: string,
+      confirmPassword?: string,
+    ) => {
+      try {
+        const result = await api.post<{ verification_email_sent: boolean }>(
+          "auth/register",
+          {
+            name: name || email.split("@")[0],
+            email,
+            password,
+            password_confirmation: confirmPassword ?? password,
+          },
+        );
+        return {
+          success: true,
+          verificationEmailSent: result.verification_email_sent,
+        };
+      } catch (e) {
+        return {
+          error: (e as Error).message,
+          fieldErrors: getApiFieldErrors(e),
+        };
+      }
+    },
+    [],
   );
   const signOut = useCallback(async () => {
     await api.post("auth/logout");
@@ -994,12 +1089,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       isSupabaseReady: isSupabaseConfigured,
-      isLoadingData,
+      isLoadingData: isLoadingData || loadingCategories,
       authLoading,
       account,
       reloadAccount,
-      prompts,
+      prompts: publicPrompts,
       categories,
+      catalogTags,
       users,
       favorites,
       copyHistory,
@@ -1019,6 +1115,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       togglePromptTrending,
       togglePromptPremium,
       refreshData,
+      refreshCategories,
       refreshUserActivity,
       upgradeToPro,
       downgradeToFree,
@@ -1041,14 +1138,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setDocsModalOpen,
       favoritesModalOpen,
       setFavoritesModalOpen,
+      categoriesError,
+      retryCategories: refreshCategories,
     }),
     [
       isLoadingData,
       authLoading,
       account,
       reloadAccount,
-      prompts,
+      publicPrompts,
+      loadingCategories,
       categories,
+      catalogTags,
       users,
       favorites,
       copyHistory,
@@ -1066,6 +1167,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       togglePromptTrending,
       togglePromptPremium,
       refreshData,
+      refreshCategories,
       refreshUserActivity,
       upgradeToPro,
       downgradeToFree,
@@ -1084,6 +1186,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tutorialModalOpen,
       docsModalOpen,
       favoritesModalOpen,
+      categoriesError,
     ],
   );
 
@@ -1098,12 +1201,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.18 }}
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-[#E4E4E7] bg-[#09090B] px-4 py-2 text-[12.5px] font-medium text-white shadow-lg"
+            role={toast.type === "error" ? "alert" : "status"}
+            aria-live={toast.type === "error" ? "assertive" : "polite"}
+            className="fixed bottom-5 left-1/2 z-[60] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-[#E4E4E7] bg-[#09090B] px-4 py-2 text-[12.5px] font-medium text-white shadow-lg"
           >
-            <Check className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{toast}</span>
+            {toast.type === "error" ? (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+            ) : toast.type === "info" ? (
+              <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            ) : (
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            )}
+            <span>{toast.message}</span>
           </motion.div>
         )}
       </AnimatePresence>

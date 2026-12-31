@@ -115,4 +115,36 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Email Verification
+    |--------------------------------------------------------------------------
+    |
+    | Verification links expire after EMAIL_VERIFICATION_EXPIRE minutes. The
+    | resend cooldown is measured in seconds.
+    |
+    */
+
+    'verification' => [
+        'expire' => (int) env('EMAIL_VERIFICATION_EXPIRE', 30),
+        'resend_cooldown' => (int) env('EMAIL_VERIFICATION_RESEND_COOLDOWN', 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Recent Authentication and Google OAuth
+    |--------------------------------------------------------------------------
+    |
+    | Sensitive profile changes need a recent sign-in. Google OAuth intents and
+    | pending account-linking confirmations are short lived server-side state.
+    |
+    */
+
+    'recent_auth_minutes' => (int) env('AUTH_RECENT_TIMEOUT', 15),
+
+    'google' => [
+        'intent_expire_minutes' => (int) env('GOOGLE_OAUTH_INTENT_EXPIRE', 10),
+        'pending_link_expire_minutes' => (int) env('GOOGLE_LINK_PENDING_EXPIRE', 10),
+    ],
+
 ];

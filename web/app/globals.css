@@ -32,3 +32,63 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Unique session loader */
+.session-loader-orbit {
+  animation: session-orbit 2.2s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+.session-loader-orbit-rev {
+  animation: session-orbit-rev 3.2s linear infinite;
+}
+.session-loader-core {
+  animation: session-core 1.8s ease-in-out infinite;
+}
+.session-loader-bar {
+  animation: session-bar 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes session-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes session-orbit-rev {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes session-core {
+  0%,
+  100% {
+    transform: rotate(45deg) scale(0.88);
+    opacity: 0.72;
+  }
+  50% {
+    transform: rotate(45deg) scale(1.06);
+    opacity: 1;
+  }
+}
+@keyframes session-bar {
+  0% {
+    transform: translateX(-110%);
+  }
+  50% {
+    transform: translateX(40%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-loader-orbit,
+  .session-loader-orbit-rev,
+  .session-loader-core,
+  .session-loader-bar {
+    animation: none;
+  }
+}

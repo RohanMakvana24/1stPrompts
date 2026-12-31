@@ -1,3 +1,4 @@
+import { isCategoryIcon } from './taxonomy';
 import type {
   AdminUserRecord,
   Category,
@@ -30,21 +31,8 @@ function inferIcon(slug: string): Category['icon'] {
 export function mapCategoryRow(row: Record<string, unknown>): Category {
   const slug = String(row.slug ?? 'general');
   const rawIcon = row.icon ? String(row.icon).toLowerCase() : '';
-  const validIcons: Category['icon'][] = [
-    'home',
-    'shirt',
-    'scissors',
-    'utensils',
-    'smartphone',
-    'gem',
-    'building',
-    'flame',
-    'clock',
-    'star',
-    'grid',
-  ];
-  const icon: Category['icon'] = validIcons.includes(rawIcon as Category['icon'])
-    ? (rawIcon as Category['icon'])
+  const icon: Category['icon'] = isCategoryIcon(rawIcon)
+    ? rawIcon
     : inferIcon(slug);
 
   return {
@@ -55,6 +43,9 @@ export function mapCategoryRow(row: Record<string, unknown>): Category {
     description: String(row.description ?? ''),
     prompt_count: Number(row.prompt_count ?? 0),
     sort_order: Number(row.sort_order ?? 99),
+    is_active: row.is_active === undefined ? true : Boolean(row.is_active),
+    is_featured: Boolean(row.is_featured),
+    image_url: row.image_url ? String(row.image_url) : null,
   };
 }
 

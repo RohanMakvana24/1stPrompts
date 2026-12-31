@@ -33,6 +33,9 @@ class UpdateCustomerRequest extends FormRequest
             'plan' => ['prohibited'],
             'password' => ['prohibited'],
             'password_confirmation' => ['prohibited'],
+            'google_id' => ['prohibited'],
+            'google_email' => ['prohibited'],
+            'password_configured' => ['prohibited'],
         ];
     }
 }

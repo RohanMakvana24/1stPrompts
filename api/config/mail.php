@@ -39,12 +39,15 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
+            // Port 587 with a null scheme negotiates STARTTLS automatically.
             'scheme' => env('MAIL_SCHEME'),
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
+            'auto_tls' => env('MAIL_AUTO_TLS', true),
+            'verify_peer' => env('MAIL_VERIFY_PEER', true),
             'timeout' => null,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
@@ -113,6 +116,23 @@ return [
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Email Branding
+    |--------------------------------------------------------------------------
+    |
+    | MAIL_BRAND_LOGO_URL must be a public HTTPS asset URL in production so the
+    | logo does not depend on localhost. When empty, a text wordmark is used.
+    |
+    */
+
+    'brand' => [
+        'name' => env('MAIL_BRAND_NAME', '1stPrompt'),
+        'blue' => '#0038FF',
+        'logo_url' => env('MAIL_BRAND_LOGO_URL', rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/').'/assets/aistudio/image_7c905294.png'),
+        'frontend_url' => rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/'),
     ],
 
 ];

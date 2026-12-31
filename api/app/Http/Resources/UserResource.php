@@ -5,7 +5,6 @@ namespace App\Http\Resources;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -24,11 +23,7 @@ class UserResource extends JsonResource
             'id' => (int) $user->id,
             'name' => $user->name,
             'email' => $user->email,
-            'avatar_url' => $user->avatar
-                ? (Str::startsWith($user->avatar, ['http://', 'https://'])
-                    ? $user->avatar
-                    : Storage::disk('public')->url($user->avatar))
-                : null,
+            'avatar_url' => $user->displayAvatarUrl(),
             'email_verified' => $user->hasVerifiedEmail(),
             'email_verified_at' => $user->email_verified_at?->toISOString(),
             'is_active' => (bool) $user->is_active,
@@ -38,7 +33,10 @@ class UserResource extends JsonResource
             'is_admin' => $user->isAdministrator(),
             'plan' => $user->plan ?? 'free',
             'business_name' => $user->business_name,
-            'google_linked' => ! empty($user->google_id),
+            'google_linked' => $user->hasGoogleConnection(),
+            'auth_provider' => $user->authProvider(),
+            'auth_provider_label' => $user->authProviderLabel(),
+            'password_configured' => (bool) $user->password_configured,
             'last_login_at' => $user->last_login_at?->toISOString(),
             'last_login_ip' => $user->last_login_ip,
             'created_at' => $user->created_at?->toISOString(),

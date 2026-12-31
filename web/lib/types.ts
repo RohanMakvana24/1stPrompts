@@ -15,6 +15,10 @@ export type UserRole = 'user' | 'admin';
 
 /**
  * Supabase-compatible `public.categories` row schema.
+ *
+ * The icon union mirrors the server-side allowlist in
+ * `api/config/catalog.php`; keep both (and the icon maps in
+ * `components/CategoryBar.tsx`) in sync.
  */
 export interface Category {
   id: string;
@@ -25,16 +29,71 @@ export interface Category {
     | 'shirt'
     | 'scissors'
     | 'utensils'
+    | 'utensils-crossed'
     | 'smartphone'
     | 'gem'
     | 'building'
+    | 'building-2'
     | 'flame'
     | 'clock'
     | 'star'
-    | 'grid';
+    | 'grid'
+    | 'store'
+    | 'briefcase'
+    | 'party-popper'
+    | 'plane'
+    | 'megaphone'
+    | 'sparkles'
+    | 'graduation-cap'
+    | 'stethoscope'
+    | 'dumbbell'
+    | 'croissant'
+    | 'luggage'
+    | 'share-2'
+    | 'leaf'
+    | 'heart'
+    | 'music'
+    | 'camera'
+    | 'gift'
+    | 'book'
+    | 'car'
+    | 'bike'
+    | 'palette'
+    | 'film'
+    | 'coffee'
+    | 'globe'
+    | 'zap'
+    | 'shield'
+    | 'rocket'
+    | 'tag'
+    | 'folder'
+    | 'layers'
+    | 'map-pin'
+    | 'wallet'
+    | 'bed'
+    | 'pill'
+    | 'baby'
+    | 'paw-print'
+    | 'mountain'
+    | 'waves'
+    | 'anchor'
+    | 'ticket'
+    | 'wrench'
+    | 'hammer'
+    | 'key'
+    | 'calculator'
+    | 'ruler'
+    | 'gamepad-2'
+    | 'flower-2'
+    | 'watch'
+    | 'laptop';
   description: string;
   prompt_count: number;
+  prompt_tags?: Record<string, string[]>;
   sort_order: number;
+  is_active?: boolean;
+  is_featured?: boolean;
+  image_url?: string | null;
 }
 
 /**

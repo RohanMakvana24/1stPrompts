@@ -1,9 +1,9 @@
 "use client";
-import Image from "next/image";
 import { useEffect, useState, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { api, type Account } from "@/lib/api";
 import { useApp } from "@/components/AppProvider";
+import UserAvatar from "@/components/UserAvatar";
 type Row = Account & {
   is_active: boolean;
   created_at: string;
@@ -18,7 +18,7 @@ type Row = Account & {
   ip_address: string;
 };
 type Group = { name: string; permissions: { name: string; label: string }[] };
-const date = (v: string) => (v ? new Date(v).toLocaleString() : "-");
+const date = (v?: string | null) => (v ? new Date(v).toLocaleString() : "-");
 export default function Directory() {
   const key = usePathname().split("/")[2],
     admins = key === "administrators",
@@ -158,6 +158,17 @@ export default function Directory() {
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
+                {!admins && (
+                  <select
+                    aria-label="Authentication provider"
+                    onChange={(e) => change("provider", e.target.value)}
+                  >
+                    <option value="">All providers</option>
+                    <option value="email">Email</option>
+                    <option value="google">Google</option>
+                    <option value="email_google">Email + Google</option>
+                  </select>
+                )}
                 <select
                   aria-label="Sort"
                   onChange={(e) => change("sort", e.target.value)}
@@ -226,6 +237,7 @@ export default function Directory() {
                     ? ["Role", "Users", "Permissions", "Actions"]
                     : [
                         "Account",
+                        "Provider",
                         "Role",
                         "Status",
                         "Joined",
@@ -254,18 +266,17 @@ export default function Directory() {
                   ) : (
                     <>
                       <td>
-                        {r.avatar_url && (
-                          <Image
-                            unoptimized
+                        <span className="inline-flex items-center gap-2">
+                          <UserAvatar
+                            name={r.name}
                             src={r.avatar_url}
-                            width={30}
-                            height={30}
-                            alt=""
-                            className="rounded-full"
+                            size={30}
                           />
-                        )}
-                        {r.name}
-                        <small>{r.email}</small>
+                          <span>
+                            {r.name}
+                            <small>{r.email}</small>
+                          </span>
+                        </span>
                       </td>
                       {roles ? (
                         <>
@@ -274,11 +285,23 @@ export default function Directory() {
                         </>
                       ) : (
                         <>
+                          <td>
+                            <span className="inline-flex items-center rounded-full border border-current px-2 py-0.5 text-[11px] font-semibold">
+                              {r.auth_provider_label ?? "Email"}
+                            </span>
+                            <small>
+                              {r.google_linked
+                                ? "Google connected"
+                                : "Google not connected"}
+                            </small>
+                          </td>
                           <td>{r.role}</td>
                           <td>
                             {r.is_active ? "Active" : "Inactive"}
                             <small>
-                              {r.email_verified ? "Verified" : "Unverified"}
+                              {r.email_verified
+                                ? `Verified · ${date(r.email_verified_at)}`
+                                : "Unverified"}
                             </small>
                           </td>
                           <td>{date(r.created_at)}</td>
@@ -369,6 +392,41 @@ export default function Directory() {
       >
         <form key={row?.id ?? "new"} onSubmit={save}>
           <h2>{row?.name ?? "New record"}</h2>
+          {people && row && (
+            <div className="mb-4 grid gap-1 text-[13px]">
+              <div className="mb-2 flex items-center gap-2">
+                <UserAvatar name={row.name} src={row.avatar_url} size={44} />
+                <span>
+                  <strong>{row.name}</strong>
+                  <small className="block">{row.email}</small>
+                </span>
+              </div>
+              <p>
+                <strong>Authentication provider:</strong>{" "}
+                {row.auth_provider_label ?? "Email"}
+              </p>
+              <p>
+                <strong>Google connected:</strong>{" "}
+                {row.google_linked ? "Yes" : "No"}
+              </p>
+              <p>
+                <strong>Email verification:</strong>{" "}
+                {row.email_verified
+                  ? `Verified · ${date(row.email_verified_at)}`
+                  : "Unverified"}
+              </p>
+              <p>
+                <strong>Account status:</strong>{" "}
+                {row.is_active ? "Active" : "Inactive"}
+              </p>
+              <p>
+                <strong>Registered:</strong> {date(row.created_at)}
+              </p>
+              <p>
+                <strong>Last login:</strong> {date(row.last_login_at)}
+              </p>
+            </div>
+          )}
           <label>
             Name
             <input

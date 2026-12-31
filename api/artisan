@@ -2,12 +2,19 @@
 <?php
 
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Console\ServeCommand;
 use Symfony\Component\Console\Input\ArgvInput;
 
 define('LARAVEL_START', microtime(true));
 
 // Register the Composer autoloader...
 require __DIR__.'/vendor/autoload.php';
+
+// Pass project-specific upload limits only to the development server child.
+if (($argv[1] ?? '') === 'serve') {
+    ServeCommand::$passthroughVariables[] = 'PHP_INI_SCAN_DIR';
+    $_ENV['PHP_INI_SCAN_DIR'] = (getenv('PHP_INI_SCAN_DIR') ?: '').PATH_SEPARATOR.__DIR__.'/dev/php';
+}
 
 // Bootstrap Laravel and handle the command...
 /** @var Application $app */

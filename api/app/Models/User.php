@@ -2,14 +2,20 @@
 
 namespace App\Models;
 
+use App\Mail\ResetPasswordMail;
+use App\Services\EmailVerificationService;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
+use Throwable;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -34,15 +40,31 @@ class User extends Authenticatable implements MustVerifyEmail
         'name',
         'email',
         'password',
+        'password_configured',
         'avatar',
         'is_active',
         'last_login_at',
         'last_login_ip',
         'google_id',
+        'google_email',
+        'google_avatar_url',
+        'google_connected_at',
         'external_auth_provider',
         'external_auth_id',
         'plan',
         'business_name',
+    ];
+
+    /**
+     * Default attribute values for new models. The database has matching
+     * defaults; these keep fresh model instances consistent before a reload.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_active' => true,
+        'plan' => 'free',
+        'password_configured' => true,
     ];
 
     /**
@@ -54,6 +76,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'password',
         'remember_token',
         'google_id',
+        'google_email',
+        'google_avatar_url',
         'external_auth_id',
     ];
 
@@ -66,10 +90,80 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'welcome_email_sent_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'google_connected_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'password_configured' => 'boolean',
         ];
+    }
+
+    /**
+     * True when a verified Google identity is linked to this account.
+     */
+    public function hasGoogleConnection(): bool
+    {
+        return filled($this->google_id);
+    }
+
+    /**
+     * Trusted backend provider classification for UI and admin filters.
+     *
+     * @return 'email'|'google'|'email_google'
+     */
+    public function authProvider(): string
+    {
+        if (! $this->hasGoogleConnection()) {
+            return 'email';
+        }
+
+        return $this->password_configured ? 'email_google' : 'google';
+    }
+
+    public function authProviderLabel(): string
+    {
+        return match ($this->authProvider()) {
+            'google' => 'Google',
+            'email_google' => 'Email + Google',
+            default => 'Email',
+        };
+    }
+
+    /**
+     * Effective avatar URL with clear priority: manually uploaded avatar,
+     * then Google profile photo, otherwise null so the UI shows initials.
+     */
+    public function displayAvatarUrl(): ?string
+    {
+        if (filled($this->avatar)) {
+            return Str::startsWith((string) $this->avatar, ['http://', 'https://'])
+                ? (string) $this->avatar
+                : Storage::disk('public')->url((string) $this->avatar);
+        }
+
+        return filled($this->google_avatar_url) ? (string) $this->google_avatar_url : null;
+    }
+
+    /**
+     * Send our branded verification email with a single-use hashed token.
+     */
+    public function sendEmailVerificationNotification(): void
+    {
+        app(EmailVerificationService::class)->send($this);
+    }
+
+    /**
+     * Send our branded password reset email. Mail failures are reported but
+     * never reveal whether the account exists.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        try {
+            Mail::to($this->getEmailForPasswordReset())->send(new ResetPasswordMail($this, (string) $token));
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     public function isSuperAdmin(): bool

@@ -26,6 +26,9 @@ class StoreCustomerRequest extends FormRequest
             'roles' => ['prohibited'],
             'permissions' => ['prohibited'],
             'plan' => ['prohibited'],
+            'google_id' => ['prohibited'],
+            'google_email' => ['prohibited'],
+            'password_configured' => ['prohibited'],
         ];
     }
 }

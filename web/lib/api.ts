@@ -100,6 +100,29 @@ export async function apiRequest<T = unknown>(
   return data as T;
 }
 
+export function getApiFieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiError) || !error.data || typeof error.data !== "object") {
+    return {};
+  }
+  const errors = (error.data as { errors?: unknown }).errors;
+  if (!errors || typeof errors !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(errors as Record<string, unknown>)) {
+    if (Array.isArray(value) && typeof value[0] === "string") {
+      out[key] = value[0];
+    }
+  }
+  return out;
+}
+
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (error instanceof ApiError && error.data && typeof error.data === "object") {
+    const code = (error.data as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return undefined;
+}
+
 export const api = {
   get: <T = unknown>(path: string, options?: ApiRequestOptions) =>
     apiRequest<T>(path, { ...options, method: "GET" }),
@@ -132,17 +155,30 @@ export function getApiHealth(): Promise<HealthResponse> {
   return api.get<HealthResponse>("/health");
 }
 
+export type AuthProvider = "email" | "google" | "email_google";
+
 export type Account = {
   id: number;
   name: string;
   email: string;
-  business_name: string;
+  business_name: string | null;
   avatar_url: string | null;
   role: string;
+  roles?: string[];
   permissions: string[];
   is_admin: boolean;
+  is_active?: boolean;
   email_verified: boolean;
+  email_verified_at: string | null;
+  google_linked?: boolean;
+  google_email?: string | null;
+  auth_provider?: AuthProvider;
+  auth_provider_label?: string;
+  password_configured?: boolean;
   last_login_at: string | null;
+  last_login_ip?: string | null;
+  created_at?: string;
+  updated_at?: string;
   external_auth_id: string | null;
   plan: "free" | "pro";
 };

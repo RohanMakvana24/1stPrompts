@@ -5,31 +5,48 @@ namespace App\Http\Controllers\Api\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Http\Requests\Auth\ReauthRequest;
 use App\Http\Requests\Auth\RegisterRequest;
+use App\Http\Requests\Auth\ResendVerificationRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Http\Resources\AuthUserResource;
+use App\Mail\PasswordChangedMail;
+use App\Models\EmailVerificationToken;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\EmailVerificationService;
+use App\Services\GoogleOAuthService;
+use App\Services\RecentAuthService;
 use App\Services\UserSessionService;
+use App\Services\WelcomeEmailService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
-use Laravel\Socialite\Facades\Socialite;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Throwable;
 
 class AuthController extends Controller
 {
+    private const VERIFICATION_SESSION_KEY = 'verification_authorization';
+
+    private const SIGNUP_SESSION_KEY = 'verification_signup';
+
     public function __construct(
         private readonly ActivityLogger $activityLogger,
         private readonly UserSessionService $sessions,
+        private readonly EmailVerificationService $verification,
+        private readonly GoogleOAuthService $googleOAuth,
+        private readonly RecentAuthService $recentAuth,
+        private readonly WelcomeEmailService $welcomeEmail,
     ) {}
 
     public function register(RegisterRequest $request): JsonResponse
@@ -40,24 +57,14 @@ class AuthController extends Controller
             'name' => trim($data['name']),
             'email' => Str::lower(trim($data['email'])),
             'password' => Hash::make($data['password']),
+            'password_configured' => true,
             'is_active' => true,
+            'plan' => 'free',
         ]);
 
         // Public registration always creates a regular customer. Any role or
         // permission input is rejected by the Form Request.
         $user->assignRole(Role::findOrCreate(config('rbac.customer_role', 'User'), 'web'));
-
-        $user->sendEmailVerificationNotification();
-
-        Auth::guard('web')->login($user, false);
-        if ($request->hasSession()) {
-            $request->session()->regenerate();
-        }
-
-        $user->forceFill([
-            'last_login_at' => now(),
-            'last_login_ip' => $request->ip(),
-        ])->save();
 
         $this->activityLogger->log(
             'auth',
@@ -68,9 +75,25 @@ class AuthController extends Controller
             'registered',
         );
 
+        // Bind this pending signup to the original browser session. The
+        // binding lives only in server-side session state and is never sent to
+        // the client. A link opened in another browser cannot use it.
+        if ($request->hasSession()) {
+            $request->session()->put(self::SIGNUP_SESSION_KEY, [
+                'user_id' => (int) $user->getKey(),
+                'email_hash' => sha1($user->getEmailForVerification()),
+            ]);
+        }
+
+        // The customer is NOT authenticated here. They must verify first.
+        $sent = $this->verification->send($user);
+
         return response()->json([
             'success' => true,
-            'message' => 'Account created. Please check your email to verify your address.',
+            'message' => $sent
+                ? 'Account created successfully. Please check your email to verify your account.'
+                : 'Account created, but we could not send the verification email. Please request a new link.',
+            'verification_email_sent' => $sent,
             'data' => new AuthUserResource($user->load('roles.permissions')),
         ], 201);
     }
@@ -96,6 +119,14 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if (! $user->hasVerifiedEmail()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please verify your email before signing in.',
+                'code' => 'EMAIL_NOT_VERIFIED',
+            ], 403);
+        }
+
         if ($user->roles()->count() === 0) {
             $user->assignRole(Role::findOrCreate(config('rbac.customer_role', 'User'), 'web'));
         }
@@ -105,6 +136,8 @@ class AuthController extends Controller
         if ($request->hasSession()) {
             $request->session()->regenerate();
         }
+
+        $this->recentAuth->mark($request);
 
         $user->forceFill([
             'last_login_at' => now(),
@@ -120,9 +153,14 @@ class AuthController extends Controller
             'login',
         );
 
+        $pendingLink = $this->googleOAuth->pendingLinkFor($request, $user);
+
         return response()->json([
             'success' => true,
             'message' => 'Signed in successfully.',
+            'google_link_pending' => $pendingLink ? [
+                'email' => (string) $pendingLink['google_email'],
+            ] : null,
             'data' => new AuthUserResource($user->load('roles.permissions')),
         ]);
     }
@@ -173,16 +211,22 @@ class AuthController extends Controller
         $user = User::where('email', $email)->first();
 
         if ($user && $user->is_active) {
-            Password::sendResetLink(['email' => $email]);
+            try {
+                $status = Password::sendResetLink(['email' => $email]);
 
-            $this->activityLogger->log(
-                'auth',
-                'Requested a password reset',
-                $user,
-                [],
-                $user,
-                'password_reset_requested',
-            );
+                if ($status === Password::RESET_LINK_SENT) {
+                    $this->activityLogger->log(
+                        'auth',
+                        'Requested a password reset',
+                        $user,
+                        [],
+                        $user,
+                        'password_reset_requested',
+                    );
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
 
         // Always return the same response to avoid account enumeration.
@@ -204,14 +248,18 @@ class AuthController extends Controller
             ]);
         }
 
-        $status = Password::reset($data, function (User $user, string $password) {
+        $changedUser = null;
+
+        $status = Password::reset($data, function (User $user, string $password) use (&$changedUser) {
             $user->forceFill([
                 'password' => $password,
+                'password_configured' => true,
                 'remember_token' => Str::random(60),
             ])->save();
 
             event(new PasswordReset($user));
             $this->sessions->terminate($user);
+            $changedUser = $user;
 
             $this->activityLogger->log(
                 'auth',
@@ -229,12 +277,25 @@ class AuthController extends Controller
             ]);
         }
 
+        // Password reset never marks the email as verified and never logs in.
+        if ($changedUser) {
+            try {
+                Mail::to($changedUser->getEmailForPasswordReset())->send(new PasswordChangedMail($changedUser));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Your password has been reset. You can now sign in.',
         ]);
     }
 
+    /**
+     * Authenticated resend (profile page). The public login form uses
+     * resendVerification() below without requiring a session.
+     */
     public function sendVerificationEmail(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -246,173 +307,431 @@ class AuthController extends Controller
             ]);
         }
 
-        $user->sendEmailVerificationNotification();
+        $result = $this->verification->resend($user);
+
+        if ($result === 'failed') {
+            return response()->json([
+                'success' => false,
+                'message' => 'We could not send the verification email right now. Please try again shortly.',
+                'code' => 'MAIL_SEND_FAILED',
+            ], 503);
+        }
+
+        if ($result === 'cooldown') {
+            return response()->json([
+                'success' => true,
+                'message' => 'Please wait before requesting another verification email.',
+                'code' => 'RESEND_COOLDOWN',
+                'cooldown_remaining' => $this->verification->cooldownRemaining($user),
+            ]);
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'A new verification link has been sent to your email address.',
+            'message' => 'Verification email sent. Please check your inbox.',
         ]);
     }
 
+    /**
+     * Public resend used by the login form. Never reveals whether the email
+     * exists, is verified or is inactive.
+     */
+    public function resendVerification(ResendVerificationRequest $request): JsonResponse
+    {
+        $email = Str::lower(trim($request->validated('email')));
+        $user = User::where('email', $email)->first();
+
+        if ($user && $user->is_active && ! $user->hasVerifiedEmail()) {
+            $result = $this->verification->resend($user);
+
+            if ($result === 'failed') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'We could not send the verification email right now. Please try again shortly.',
+                    'code' => 'MAIL_SEND_FAILED',
+                ], 503);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Verification email sent. Please check your inbox.',
+        ]);
+    }
+
+    /**
+     * Signed verification link entry point. This GET never logs the user in
+     * and never consumes the token, so email scanners cannot use the link.
+     * It only stages a short-lived confirmation in the server-side session.
+     */
     public function verifyEmail(Request $request, string $id, string $hash): JsonResponse|RedirectResponse
     {
-        $frontend = rtrim((string) config('app.frontend_url'), '/');
+        $frontend = $this->frontend();
+
+        if (! $request->hasValidSignature()) {
+            $expires = (int) $request->query('expires', 0);
+            $expired = $expires > 0 && now()->timestamp > $expires;
+
+            return $this->verificationRedirect($request, $expired ? 'expired' : 'invalid');
+        }
+
         $user = User::find($id);
 
         if (! $user || ! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Invalid verification link.',
-                    'code' => 'INVALID_VERIFICATION_LINK',
-                ], 403);
-            }
-
-            return redirect()->away($frontend.'/login?verification=invalid');
+            return $this->verificationRedirect($request, 'invalid');
         }
 
-        if (! $user->hasVerifiedEmail()) {
-            if (! $user->is_active) {
-                if ($request->expectsJson()) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'This account has been deactivated.',
-                        'code' => 'ACCOUNT_INACTIVE',
-                    ], 403);
-                }
+        if (! $user->is_active) {
+            return $this->verificationRedirect($request, 'inactive');
+        }
 
-                return redirect()->away($frontend.'/login?oauth_error=account_inactive');
+        if ($user->hasVerifiedEmail()) {
+            return $this->verificationRedirect($request, 'already_verified');
+        }
+
+        $token = (string) $request->query('token', '');
+        $record = $this->verification->findValidToken($user, $token);
+
+        if (! $record) {
+            $existing = $token === '' ? null : $this->verification->findTokenByHash($user, hash('sha256', $token));
+
+            if ($existing && $existing->expires_at->isPast() && ! $existing->consumed_at) {
+                return $this->verificationRedirect($request, 'expired');
             }
 
-            $user->markEmailAsVerified();
+            return $this->verificationRedirect($request, 'invalid');
+        }
 
-            $this->activityLogger->log(
-                'auth',
-                'Verified email address',
-                $user,
-                [],
-                $user,
-                'email_verified',
-            );
+        $currentId = Auth::guard('web')->id();
+        if ($currentId && (int) $currentId !== (int) $user->getKey()) {
+            return $this->verificationRedirect($request, 'account_conflict');
+        }
+
+        $sameBrowser = $this->isOriginalSignupBrowser($request, $user);
+
+        if ($request->hasSession()) {
+            $request->session()->put(self::VERIFICATION_SESSION_KEY, [
+                'user_id' => (int) $user->getKey(),
+                'token_hash' => $record->token_hash,
+                'auto_confirm' => $sameBrowser,
+            ]);
         }
 
         if ($request->expectsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => 'Email address verified.',
+                'message' => $sameBrowser
+                    ? 'Verifying your account automatically.'
+                    : 'Please confirm to verify your email.',
+                'code' => 'VERIFICATION_PENDING_CONFIRMATION',
+                'auto_confirm' => $sameBrowser,
             ]);
         }
 
-        return redirect()->away($frontend.'/login?verified=1');
+        $query = $sameBrowser
+            ? '/login?verification=confirm&auto=1'
+            : '/login?verification=confirm';
+
+        return redirect()->away($frontend.$query);
     }
 
-    public function googleRedirect(): RedirectResponse
+    /**
+     * Automatic confirmation for the original signup browser only. Every
+     * eligibility check is repeated here on the server. Client input such as
+     * auto=1 can never authorize automatic confirmation.
+     */
+    public function confirmVerificationAuto(Request $request): JsonResponse
     {
-        if (! $this->googleConfigured()) {
-            return redirect()->away($this->frontend().'/login?oauth_error=google_not_configured');
+        $staged = $this->stagedVerification($request);
+
+        if (! is_array($staged) || empty($staged['user_id']) || empty($staged['token_hash'])) {
+            return $this->autoConfirmNotAllowed();
         }
 
-        return Socialite::driver('google')->redirect();
+        // The GET entry point sets this flag on the server after checking the
+        // signup session binding. It must never come from the client.
+        if (($staged['auto_confirm'] ?? false) !== true) {
+            return $this->autoConfirmNotAllowed();
+        }
+
+        $user = User::find($staged['user_id']);
+
+        if (! $user || ! $this->isOriginalSignupBrowser($request, $user)) {
+            // Keep the staged state and token intact so manual fallback works.
+            return $this->autoConfirmNotAllowed();
+        }
+
+        return $this->completeVerification($request, $user, $staged);
     }
 
-    public function googleCallback(Request $request): RedirectResponse
+    /**
+     * Manual confirmation POST. This endpoint requires explicit user action
+     * from the confirmation button, plus valid staged server-side state from
+     * the signed verification link. It keeps the cross-browser flow working.
+     */
+    public function confirmVerificationManual(Request $request): JsonResponse
     {
-        $frontend = $this->frontend();
+        $staged = $this->stagedVerification($request);
 
-        if (! $this->googleConfigured()) {
-            return redirect()->away($frontend.'/login?oauth_error=google_not_configured');
+        if (! is_array($staged) || empty($staged['user_id']) || empty($staged['token_hash'])) {
+            return $this->verificationError('INVALID_VERIFICATION_LINK', 'This verification link is invalid. Please request a new one.', 422);
         }
 
-        try {
-            $googleUser = Socialite::driver('google')->user();
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return redirect()->away($frontend.'/login?oauth_error=google_failed');
-        }
-
-        $googleId = (string) $googleUser->getId();
-        $email = Str::lower(trim((string) $googleUser->getEmail()));
-
-        if ($googleId === '' || $email === '' || data_get($googleUser->user, 'email_verified') !== true) {
-            return redirect()->away($frontend.'/login?oauth_error=google_failed');
-        }
-
-        $user = User::where('google_id', $googleId)->first();
+        $user = User::find($staged['user_id']);
 
         if (! $user) {
-            $existing = User::where('email', $email)->first();
+            $this->forgetStagedVerification($request);
 
-            if ($existing) {
-                $googleEmailVerified = data_get($googleUser->user, 'email_verified', false) === true;
-
-                // Only link to an existing account when both sides are verified.
-                if ($existing->google_id || ! $existing->hasVerifiedEmail() || ! $googleEmailVerified) {
-                    return redirect()->away($frontend.'/login?oauth_error=account_conflict');
-                }
-
-                $user = $existing;
-            } else {
-                $user = User::create([
-                    'name' => $googleUser->getName() ?: strstr($email, '@', true),
-                    'email' => $email,
-                    'password' => Hash::make(Str::random(64)),
-                    'email_verified_at' => now(),
-                    'is_active' => true,
-                    'google_id' => $googleId,
-                    'avatar' => $googleUser->getAvatar(),
-                ]);
-
-                $user->assignRole(Role::findOrCreate(config('rbac.customer_role', 'User'), 'web'));
-
-                $this->activityLogger->log(
-                    'auth',
-                    'Registered a new account with Google',
-                    $user,
-                    ['provider' => 'google'],
-                    $user,
-                    'registered',
-                );
-            }
+            return $this->verificationError('INVALID_VERIFICATION_LINK', 'This verification link is invalid. Please request a new one.', 422);
         }
 
+        return $this->completeVerification($request, $user, $staged);
+    }
+
+    /**
+     * Shared confirmation work for both endpoints. Consumes the staged token
+     * atomically, verifies the email, logs the customer in and returns the
+     * account.
+     */
+    private function completeVerification(Request $request, User $user, array $staged): JsonResponse
+    {
         if (! $user->is_active) {
-            return redirect()->away($frontend.'/login?oauth_error=account_inactive');
+            $this->forgetStagedVerification($request);
+
+            return $this->verificationError('ACCOUNT_INACTIVE', 'This account has been deactivated.', 403);
         }
 
-        $user->forceFill([
-            'google_id' => $googleId,
-            'last_login_at' => now(),
-            'last_login_ip' => $request->ip(),
-            'email_verified_at' => $user->email_verified_at ?? ($email === $user->email ? now() : null),
-        ])->save();
+        if ($user->hasVerifiedEmail()) {
+            $this->forgetStagedVerification($request);
 
-        Auth::guard('web')->login($user, true);
+            return $this->verificationError('EMAIL_ALREADY_VERIFIED', 'This email address is already verified. Please sign in.', 409);
+        }
+
+        $currentId = Auth::guard('web')->id();
+        if ($currentId && (int) $currentId !== (int) $user->getKey()) {
+            return $this->verificationError('ACCOUNT_CONFLICT', 'Another account is already signed in. Sign out first, then open the link again.', 409);
+        }
+
+        $record = $this->verification->findTokenByHash($user, (string) $staged['token_hash']);
+
+        if (! $record) {
+            $this->forgetStagedVerification($request);
+
+            return $this->verificationError('INVALID_VERIFICATION_LINK', 'This verification link is invalid. Please request a new one.', 422);
+        }
+
+        if ($record->consumed_at) {
+            $this->forgetStagedVerification($request);
+
+            return $this->verificationError('EMAIL_ALREADY_VERIFIED', 'This verification link was already used. Please sign in.', 409);
+        }
+
+        if ($record->expires_at->isPast()) {
+            $this->forgetStagedVerification($request);
+
+            return $this->verificationError('VERIFICATION_LINK_EXPIRED', 'This verification link has expired. Please request a new one.', 410);
+        }
+
+        $firstVerification = false;
+        $consumed = DB::transaction(function () use ($user, $record, &$firstVerification) {
+            $locked = EmailVerificationToken::query()->whereKey($record->getKey())->lockForUpdate()->first();
+
+            if (! $locked || $locked->consumed_at || $locked->expires_at->isPast()) {
+                return false;
+            }
+
+            if (! $this->verification->consume($locked)) {
+                return false;
+            }
+
+            if (! $user->hasVerifiedEmail()) {
+                $user->markEmailAsVerified();
+                $firstVerification = true;
+            }
+
+            return true;
+        });
+
+        if (! $consumed) {
+            $this->forgetStagedVerification($request);
+
+            return $this->verificationError('EMAIL_ALREADY_VERIFIED', 'This verification link was already used. Please sign in.', 409);
+        }
+
+        // A verification link must never grant administrator or staff access.
+        $autoLogin = ! $user->isAdministrator();
+
+        $this->forgetStagedVerification($request);
+        $this->forgetSignupBinding($request);
+        $this->verification->invalidate($user);
+
+        $this->activityLogger->log(
+            'auth',
+            'Verified email address',
+            $user,
+            ['email' => $user->email],
+            $user,
+            'email_verified',
+        );
+
+        if ($autoLogin) {
+            Auth::guard('web')->login($user, false);
+
+            if ($request->hasSession()) {
+                $request->session()->regenerate();
+            }
+
+            $this->recentAuth->mark($request);
+
+            $user->forceFill([
+                'last_login_at' => now(),
+                'last_login_ip' => $request->ip(),
+            ])->save();
+
+            $this->activityLogger->log(
+                'auth',
+                'Signed in',
+                $user,
+                ['email' => $user->email],
+                $user,
+                'login',
+            );
+        }
+
+        if ($firstVerification) {
+            $this->welcomeEmail->sendOnce($user);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $autoLogin
+                ? 'Email verified successfully. Welcome to 1stPrompt!'
+                : 'Email verified successfully. Please sign in.',
+            'auto_login' => $autoLogin,
+            'data' => new AuthUserResource($user->fresh()->load('roles.permissions')),
+        ]);
+    }
+
+    /**
+     * Password reauthentication for sensitive profile actions. Google-only
+     * customers must verify with Google instead.
+     */
+    public function reauth(ReauthRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user->password_configured) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account has no password configured. Verify with Google instead.',
+                'code' => 'PASSWORD_NOT_CONFIGURED',
+            ], 422);
+        }
+
+        if (! Hash::check((string) $request->validated('password'), (string) $user->password)) {
+            throw ValidationException::withMessages([
+                'password' => ['The password is incorrect.'],
+            ]);
+        }
 
         if ($request->hasSession()) {
             $request->session()->regenerate();
         }
 
-        $this->activityLogger->log(
-            'auth',
-            'Signed in with Google',
-            $user,
-            ['provider' => 'google'],
-            $user,
-            'login',
-        );
+        $this->recentAuth->mark($request);
 
-        $user->load('roles.permissions');
-        $target = $user->isAdministrator() ? '/admin' : '/';
-
-        return redirect()->away($frontend.$target);
+        return response()->json([
+            'success' => true,
+            'message' => 'Identity confirmed.',
+        ]);
     }
 
-    private function googleConfigured(): bool
+    private function stagedVerification(Request $request): ?array
     {
-        return filled(config('services.google.client_id'))
-            && filled(config('services.google.client_secret'))
-            && filled(config('services.google.redirect'));
+        if (! $request->hasSession()) {
+            return null;
+        }
+
+        $staged = $request->session()->get(self::VERIFICATION_SESSION_KEY);
+
+        return is_array($staged) ? $staged : null;
+    }
+
+    private function autoConfirmNotAllowed(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'Automatic verification is not available in this browser. Use the confirmation button to verify your email.',
+            'code' => 'AUTO_CONFIRM_NOT_ALLOWED',
+        ], 403);
+    }
+
+    private function forgetStagedVerification(Request $request): void
+    {
+        if ($request->hasSession()) {
+            $request->session()->forget(self::VERIFICATION_SESSION_KEY);
+        }
+    }
+
+    private function forgetSignupBinding(Request $request): void
+    {
+        if ($request->hasSession()) {
+            $request->session()->forget(self::SIGNUP_SESSION_KEY);
+        }
+    }
+
+    /**
+     * True only when the verification link is opened in the browser session
+     * that created this pending signup. The check uses server-side session
+     * state, so another browser or an email scanner never matches.
+     */
+    private function isOriginalSignupBrowser(Request $request, User $user): bool
+    {
+        if (! $request->hasSession()) {
+            return false;
+        }
+
+        $binding = $request->session()->get(self::SIGNUP_SESSION_KEY);
+
+        if (! is_array($binding)) {
+            return false;
+        }
+
+        return (int) ($binding['user_id'] ?? 0) === (int) $user->getKey()
+            && hash_equals(
+                (string) ($binding['email_hash'] ?? ''),
+                sha1($user->getEmailForVerification())
+            );
+    }
+
+    private function verificationError(string $code, string $message, int $status): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => $message,
+            'code' => $code,
+        ], $status);
+    }
+
+    private function verificationRedirect(Request $request, string $status): JsonResponse|RedirectResponse
+    {
+        $messages = [
+            'expired' => 'This verification link has expired. Please request a new one.',
+            'invalid' => 'This verification link is invalid. Please request a new one.',
+            'already_verified' => 'This email address is already verified. Please sign in.',
+            'inactive' => 'This account has been deactivated.',
+            'account_conflict' => 'Another account is already signed in. Sign out first, then open the link again.',
+        ];
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => false,
+                'message' => $messages[$status] ?? $messages['invalid'],
+                'code' => strtoupper('verification_'.$status),
+            ], $status === 'expired' || $status === 'invalid' ? 403 : 409);
+        }
+
+        return redirect()->away($this->frontend().'/login?verification='.$status);
     }
 
     private function frontend(): string

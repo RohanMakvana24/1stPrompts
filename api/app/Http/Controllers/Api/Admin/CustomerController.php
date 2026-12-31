@@ -55,6 +55,22 @@ class CustomerController extends Controller
             $query->whereNull('email_verified_at');
         }
 
+        $provider = $filters['provider'] ?? null;
+
+        if ($provider === 'email') {
+            $query->where(function ($builder) {
+                $builder->whereNull('google_id')->orWhere('google_id', '');
+            });
+        } elseif ($provider === 'google') {
+            $query->whereNotNull('google_id')
+                ->where('google_id', '!=', '')
+                ->where('password_configured', false);
+        } elseif ($provider === 'email_google') {
+            $query->whereNotNull('google_id')
+                ->where('google_id', '!=', '')
+                ->where('password_configured', true);
+        }
+
         if (! empty($filters['from'])) {
             $query->whereDate('created_at', '>=', $filters['from']);
         }
@@ -99,6 +115,7 @@ class CustomerController extends Controller
             'name' => trim($data['name']),
             'email' => Str::lower(trim($data['email'])),
             'password' => Hash::make($data['password']),
+            'password_configured' => true,
             'business_name' => $data['business_name'] ?? null,
             'is_active' => (bool) ($data['is_active'] ?? true),
             'email_verified_at' => $verified ? now() : null,

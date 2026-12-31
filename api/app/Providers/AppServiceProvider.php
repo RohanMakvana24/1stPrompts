@@ -2,17 +2,20 @@
 
 namespace App\Providers;
 
+use App\Models\Category;
+use App\Models\Prompt;
+use App\Models\Tag;
 use App\Models\User;
 use App\Policies\ActivityLogPolicy;
+use App\Policies\CategoryPolicy;
+use App\Policies\PromptPolicy;
 use App\Policies\RolePolicy;
+use App\Policies\TagPolicy;
 use App\Policies\UserPolicy;
-use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -33,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
         Gate::policy(Activity::class, ActivityLogPolicy::class);
+        Gate::policy(Category::class, CategoryPolicy::class);
+        Gate::policy(Prompt::class, PromptPolicy::class);
+        Gate::policy(Tag::class, TagPolicy::class);
 
         RateLimiter::for('login', function (Request $request) {
             $key = Str::transliterate(Str::lower((string) $request->input('email')).'|'.$request->ip());
@@ -46,27 +52,20 @@ class AppServiceProvider extends ServiceProvider
                 ], 429));
         });
 
-        // Use the absolute signed URL against the API endpoint.
-        VerifyEmail::createUrlUsing(function (User $notifiable) {
-            $expires = now()->addMinutes(60);
+        // Per-IP and per-account limits for public verification resends.
+        RateLimiter::for('verification-resend', function (Request $request) {
+            $email = Str::lower(trim((string) $request->input('email')));
 
-            return URL::temporarySignedRoute(
-                'verification.verify',
-                $expires,
-                [
-                    'id' => $notifiable->getKey(),
-                    'hash' => sha1($notifiable->getEmailForVerification()),
-                ]
-            );
-        });
+            $response = fn () => response()->json([
+                'success' => false,
+                'message' => 'Too many requests. Please wait before trying again.',
+                'code' => 'TOO_MANY_ATTEMPTS',
+            ], 429);
 
-        ResetPassword::createUrlUsing(function (User $notifiable, string $token) {
-            $frontend = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:3000')), '/');
-
-            return $frontend.'/reset-password?'.http_build_query([
-                'token' => $token,
-                'email' => $notifiable->getEmailForPasswordReset(),
-            ]);
+            return [
+                Limit::perMinute(5)->by('ip:'.$request->ip())->response($response),
+                Limit::perMinute(3)->by('email:'.$email.'|'.$request->ip())->response($response),
+            ];
         });
     }
 }

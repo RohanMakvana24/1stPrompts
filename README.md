@@ -1,5 +1,7 @@
 # 1stPrompts
 
+[Set up a laptop with Neon](docs/LAPTOP-SETUP.md) · [Phase 4.5 bugs and Phase 4.6 plan](docs/PHASE-4-HANDOFF.md)
+
 See [Authentication](docs/AUTHENTICATION.md) and [Admin panel](docs/ADMIN-PANEL.md)
 for Phase 2 setup, local database selection and testing.
 

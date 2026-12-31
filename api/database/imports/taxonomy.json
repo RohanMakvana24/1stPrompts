@@ -1,0 +1,83 @@
+{
+    "categories": [
+        {
+            "name": "Fashion & Clothing",
+            "slug": "fashion",
+            "icon": "shirt",
+            "description": "Minimalist lookbooks, seasonal sale creatives, and boutique Instagram ads.",
+            "sort_order": 1,
+            "is_active": true,
+            "is_featured": true
+        },
+        {
+            "name": "Salon & Beauty",
+            "slug": "salon-beauty",
+            "icon": "scissors",
+            "description": "Soft editorial spa promotions, skincare launches, and hair studio offers.",
+            "sort_order": 2,
+            "is_active": true,
+            "is_featured": true
+        },
+        {
+            "name": "Restaurant & Cafe",
+            "slug": "restaurant",
+            "icon": "utensils",
+            "description": "Appetizing menu spotlights, combo deals, and dark moody food banners.",
+            "sort_order": 3,
+            "is_active": true,
+            "is_featured": true
+        },
+        {
+            "name": "Electronics",
+            "slug": "electronics",
+            "icon": "smartphone",
+            "description": "Studio product shots for audio gear, gadgets, and minimalist tech drops.",
+            "sort_order": 4,
+            "is_active": true,
+            "is_featured": false
+        },
+        {
+            "name": "Jewellery",
+            "slug": "jewellery",
+            "icon": "gem",
+            "description": "High-contrast gold, bridal, and fine jewellery campaign prompts.",
+            "sort_order": 5,
+            "is_active": true,
+            "is_featured": false
+        },
+        {
+            "name": "Real Estate",
+            "slug": "real-estate",
+            "icon": "building",
+            "description": "Architectural listing cards, open-house invites, and luxury property posts.",
+            "sort_order": 6,
+            "is_active": true,
+            "is_featured": false
+        }
+    ],
+    "tags": [
+        { "name": "Minimalist", "slug": "minimalist", "description": "Clean layouts with generous white space.", "sort_order": 1 },
+        { "name": "Modern Clean", "slug": "modern-clean", "description": "Contemporary, crisp business creatives.", "sort_order": 2 },
+        { "name": "Bold Sale", "slug": "bold-sale", "description": "High-energy discount and offer graphics.", "sort_order": 3 },
+        { "name": "Luxury Gold & Black", "slug": "luxury-gold-black", "description": "Premium dark themes with gold accents.", "sort_order": 4 },
+        { "name": "Festive", "slug": "festive", "description": "Holiday and celebration themed posts.", "sort_order": 5 },
+        { "name": "Instagram Post", "slug": "instagram-post", "description": "Square feed post templates.", "sort_order": 6 },
+        { "name": "Instagram Story", "slug": "instagram-story", "description": "Vertical story templates.", "sort_order": 7 },
+        { "name": "Carousel", "slug": "carousel", "description": "Multi-slide carousel covers.", "sort_order": 8 },
+        { "name": "New Arrival", "slug": "new-arrival", "description": "Product and collection launch posts.", "sort_order": 9 },
+        { "name": "Offer", "slug": "offer", "description": "Promotions, coupons, and bundle deals.", "sort_order": 10 },
+        { "name": "Menu", "slug": "menu", "description": "Food, drink, and service menu highlights.", "sort_order": 11 },
+        { "name": "Event", "slug": "event", "description": "Invites, openings, and event announcements.", "sort_order": 12 }
+    ],
+    "prompts": [
+        {"external_id": "prm-001", "slug": "luxury-fashion-sale-instagram-post", "category": "fashion", "tags": ["minimalist"]},
+        {"external_id": "prm-002", "slug": "modern-beauty-salon-offer-creative", "category": "salon-beauty", "tags": ["modern-clean"]},
+        {"external_id": "prm-003", "slug": "restaurant-gourmet-burger-promo", "category": "restaurant", "tags": ["bold-sale"]},
+        {"external_id": "prm-004", "slug": "next-gen-tech-gadget-social-post", "category": "electronics", "tags": ["modern-clean"]},
+        {"external_id": "prm-005", "slug": "autumn-trench-lookbook-carousel", "category": "fashion", "tags": ["minimalist"]},
+        {"external_id": "prm-006", "slug": "artisan-bowls-dark-banner-creative", "category": "restaurant", "tags": ["luxury-gold-black"]},
+        {"external_id": "prm-007", "slug": "bridal-glow-studio-package-ad", "category": "salon-beauty", "tags": ["festive"]},
+        {"external_id": "prm-008", "slug": "minimal-penthouse-open-house-post", "category": "real-estate", "tags": ["minimalist"]},
+        {"external_id": "prm-009", "slug": "royal-gold-festive-jewellery-ad", "category": "jewellery", "tags": ["luxury-gold-black"]}
+    ]
+}

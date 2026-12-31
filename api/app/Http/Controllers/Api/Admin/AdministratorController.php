@@ -96,6 +96,7 @@ class AdministratorController extends Controller
             'name' => trim($data['name']),
             'email' => Str::lower(trim($data['email'])),
             'password' => Hash::make($data['password']),
+            'password_configured' => true,
             'is_active' => (bool) ($data['is_active'] ?? true),
             'email_verified_at' => now(),
         ]);

@@ -43,7 +43,7 @@ class ImportCustomers extends Command
                 if (! $this->option('apply')) {
                     continue;
                 }
-                $user = User::create(['email' => $email, 'name' => $row['name'], 'plan' => $row['plan'], 'password' => Str::random(64), 'is_active' => $row['is_active'], 'external_auth_provider' => 'supabase', 'external_auth_id' => $id]);
+                $user = User::create(['email' => $email, 'name' => $row['name'], 'plan' => $row['plan'], 'password' => Str::random(64), 'password_configured' => false, 'is_active' => $row['is_active'], 'external_auth_provider' => 'supabase', 'external_auth_id' => $id]);
                 $user->assignRole('User');
                 $user->markEmailAsVerified();
             }

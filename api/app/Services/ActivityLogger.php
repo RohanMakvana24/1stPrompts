@@ -16,10 +16,20 @@ class ActivityLogger
         'token',
         'access_token',
         'refresh_token',
+        'id_token',
+        'authorization_code',
+        'code_verifier',
         'remember_token',
         'session_id',
         'secret',
         'client_secret',
+        'google_id',
+        'provider_user_id',
+        'external_auth_id',
+        'template_content',
+        'negative_prompt',
+        'customization_schema',
+        'private_media_url',
     ];
 
     /**

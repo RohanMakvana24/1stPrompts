@@ -75,6 +75,7 @@ class CreateAdminCommand extends Command
             $existing->forceFill([
                 'name' => $validated['name'],
                 'password' => Hash::make($validated['password']),
+                'password_configured' => true,
                 'is_active' => true,
                 'email_verified_at' => $existing->email_verified_at ?? now(),
             ]);
@@ -103,6 +104,7 @@ class CreateAdminCommand extends Command
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
+            'password_configured' => true,
             'is_active' => true,
             'email_verified_at' => now(),
         ]);
