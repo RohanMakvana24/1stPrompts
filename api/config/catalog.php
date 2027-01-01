@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'use_managed_prompts' => env('CATALOG_USE_MANAGED_PROMPTS', false),
 
     /*
     |--------------------------------------------------------------------------

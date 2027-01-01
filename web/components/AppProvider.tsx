@@ -12,6 +12,7 @@ import {
 import {
   api,
   API_URL,
+  ApiError,
   getApiErrorCode,
   getApiFieldErrors,
   type Account,
@@ -27,29 +28,20 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, Check, Info } from "lucide-react";
 
 export type ToastType = "success" | "error" | "info";
-import { FREE_COPIES_LIMIT, PROMPTS, getTodayIST } from "@/lib/data";
-import {
-  getIstDayStartIso,
-  isSupabaseConfigured,
-  supabase,
-} from "@/lib/supabase";
-import {
-  mapCopyLogRow,
-  mapPromptRow,
-  normalizeRpcCopyResult,
-} from "@/lib/supabase-data";
+import { FREE_COPIES_LIMIT } from "@/lib/data";
 import type {
   AdminUserRecord,
   Category,
   CopyHistoryEntry,
-  PlanTier,
   Prompt,
   UserProfile,
 } from "@/lib/types";
 
 interface AppContextValue {
-  isSupabaseReady: boolean;
+  serverManagedPlans: boolean;
   isLoadingData: boolean;
+  catalogLoading: boolean;
+  catalogError: string | null;
   authLoading: boolean;
   account: Account | null;
   reloadAccount: () => Promise<void>;
@@ -66,18 +58,8 @@ interface AppContextValue {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   copiedId: string | null;
-  copyPrompt: (prompt: Prompt) => Promise<boolean>;
-  copyRawText: (
-    text: string,
-    label: string,
-    meta?: Partial<CopyHistoryEntry>,
-  ) => boolean;
+  copyPrompt: (prompt: Prompt, values?: Record<string, string>, historyId?: string) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
-  addPrompt: (prompt: Prompt) => Promise<{ ok: boolean; error?: string }>;
-  updatePrompt: (prompt: Prompt) => Promise<{ ok: boolean; error?: string }>;
-  deletePrompt: (id: string) => Promise<void>;
-  togglePromptTrending: (prompt: Prompt) => Promise<void>;
-  togglePromptPremium: (prompt: Prompt) => Promise<void>;
   refreshData: () => Promise<void>;
   /** Public category listing failed to load; the site never falls back to sample data. */
   categoriesError: string | null;
@@ -129,15 +111,6 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const baseKeys = {
-  prompts: "1stprompt_prompts_v3",
-  favorites: "1stprompt_favorites_v3",
-  history: "1stprompt_history_v3",
-  copies: "1stprompt_free_copies_v3",
-  resetDate: "1stprompt_reset_date_v3",
-  user: "1stprompt_user_v3",
-};
-
 const GUEST_USER: UserProfile = {
   name: "Guest",
   email: "",
@@ -158,40 +131,25 @@ function computeInitials(name: string): string {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [prompts, setPrompts] = useState<Prompt[]>(
-    isSupabaseConfigured ? [] : PROMPTS,
-  );
+  const [publicPrompts, setPublicPrompts] = useState<Prompt[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const catalogRequest = useRef<AbortController | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [catalogTags, setCatalogTags] = useState<PublicTag[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(true);
   const taxonomyRequest = useRef<AbortController | null>(null);
-  const publicPrompts = useMemo(() => {
-    const names = new Map(categories.map((c) => [c.slug, c.name]));
-    return prompts.flatMap((p) => {
-      const category = names.get(p.category_slug);
-      return category ? [{ ...p, category }] : [];
-    });
-  }, [prompts, categories]);
-  const [users, setUsers] = useState<AdminUserRecord[]>([]);
+  const [users] = useState<AdminUserRecord[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [copyHistory, setCopyHistory] = useState<CopyHistoryEntry[]>([]);
   const [totalCopiedCount, setTotalCopiedCount] = useState<number>(0);
   const [freeCopies, setFreeCopies] = useState<number>(FREE_COPIES_LIMIT);
   const [user, setUser] = useState<UserProfile>(GUEST_USER);
   const [isLoadingData, setIsLoadingData] =
-    useState<boolean>(isSupabaseConfigured);
+    useState<boolean>(true);
   const [authLoading, setAuthLoading] = useState(true);
   const [account, setAccount] = useState<Account | null>(null);
   const accountId = account?.id;
-  const STORAGE_KEYS = useMemo(() => {
-    const suffix = accountId ? ":account:" + accountId : "";
-    return {
-      ...baseKeys,
-      favorites: baseKeys.favorites + suffix,
-      history: baseKeys.history + suffix,
-    };
-  }, [accountId]);
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<{
@@ -225,17 +183,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const persist = useCallback((key: string, value: unknown) => {
-    try {
-      window.localStorage.setItem(
-        key,
-        typeof value === "string" ? value : JSON.stringify(value),
-      );
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
   const writeToClipboard = useCallback(async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -250,66 +197,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       document.body.removeChild(textarea);
     }
   }, []);
-
-  // Load user's profile, favorites, and IST copy logs from Supabase
-  const loadSupabaseUserContext = useCallback(
-    async (
-      userId: string,
-      fallbackEmail: string,
-      fallbackMetaName?: string,
-      fallbackAvatar?: string | null,
-    ) => {
-      if (!supabase) return;
-
-      try {
-        const [
-          { data: favRows },
-          { data: logRows },
-          { count: todayCount },
-          { count: totalCount },
-        ] = await Promise.all([
-          supabase.from("favorites").select("prompt_id").eq("user_id", userId),
-          supabase
-            .from("copy_logs")
-            .select(
-              "id, prompt_id, copied_at, prompts(id, title, slug, aspect_ratio, prompt_text, categories(name))",
-            )
-            .eq("user_id", userId)
-            .order("copied_at", { ascending: false })
-            .limit(30),
-          supabase
-            .from("copy_logs")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", userId)
-            .gte("copied_at", getIstDayStartIso()),
-          supabase
-            .from("copy_logs")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", userId),
-        ]);
-
-        setFavorites(
-          Array.isArray(favRows) ? favRows.map((r) => String(r.prompt_id)) : [],
-        );
-
-        const mappedHistory = Array.isArray(logRows)
-          ? logRows.map((r) =>
-              mapCopyLogRow(r as unknown as Record<string, unknown>),
-            )
-          : [];
-        setCopyHistory(mappedHistory);
-        setTotalCopiedCount(
-          typeof totalCount === "number" ? totalCount : mappedHistory.length,
-        );
-
-        const usedToday = typeof todayCount === "number" ? todayCount : 0;
-        setFreeCopies(Math.max(0, FREE_COPIES_LIMIT - usedToday));
-      } catch {
-        // Keep safe state on transient network error
-      }
-    },
-    [],
-  );
 
   // Public taxonomy always comes from the Laravel API. There is no static
   // sample fallback: a failed load surfaces an error the UI can retry.
@@ -354,51 +241,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Fetch public catalog (categories + prompts) from Supabase
   const refreshData = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return;
+    catalogRequest.current?.abort();
+    const controller = new AbortController();
+    catalogRequest.current = controller;
     setIsLoadingData(true);
     try {
-      const { data: promptRows, error: prmErr } = await supabase
-        .from("prompts")
-        .select("*, categories(id, name, slug)")
-        .order("copy_count", { ascending: false });
-
-      const mappedPrompts =
-        !prmErr && Array.isArray(promptRows)
-          ? promptRows.map((r) => mapPromptRow(r as Record<string, unknown>))
-          : null;
-
-      if (mappedPrompts !== null) {
-        setPrompts(mappedPrompts);
+      const rows: Prompt[] = [];
+      let page = 1;
+      while (true) {
+        const result = await api.get<{ data: Prompt[]; has_more: boolean }>(
+          `catalog/prompts?page=${page++}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]), cache: "no-store" },
+        );
+        rows.push(...result.data);
+        if (!result.has_more) break;
+      }
+      if (!controller.signal.aborted) {
+        setPublicPrompts(rows);
+        setCatalogError(null);
       }
     } catch {
-      // Fallback smoothly without crashing preview
+      if (!controller.signal.aborted) {
+        setPublicPrompts([]);
+        setCatalogError("Could not load the prompt catalog.");
+      }
     } finally {
-      setIsLoadingData(false);
+      if (!controller.signal.aborted) setIsLoadingData(false);
     }
   }, []);
 
+  const activityRequest = useRef<AbortController | null>(null);
   const refreshUserActivity = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase || !user.id) return;
-    await loadSupabaseUserContext(
-      user.id,
-      user.email,
-      user.name,
-      user.avatar_url,
-    );
-  }, [
-    loadSupabaseUserContext,
-    user.avatar_url,
-    user.email,
-    user.id,
-    user.name,
-  ]);
+    activityRequest.current?.abort();
+    if (!accountId) return;
+    const controller = new AbortController();
+    activityRequest.current = controller;
+    try {
+      const result = await api.get<{ favorites: string[]; history: CopyHistoryEntry[]; remaining: number; total: number }>(
+        "catalog/activity", { signal: controller.signal, cache: "no-store" },
+      );
+      if (controller.signal.aborted) return;
+      setFavorites(result.favorites);
+      setCopyHistory(result.history);
+      setFreeCopies(result.remaining);
+      setTotalCopiedCount(result.total);
+    } catch {
+      if (!controller.signal.aborted) showToast("Could not load your saved prompts and history.");
+    }
+  }, [accountId, showToast]);
 
   useEffect(() => {
-    if (account?.external_auth_id)
-      queueMicrotask(() => void refreshUserActivity());
-  }, [account?.external_auth_id, refreshUserActivity]);
+    let mounted = true;
+    queueMicrotask(() => { if (mounted) void refreshUserActivity(); });
+    return () => { mounted = false; activityRequest.current?.abort(); };
+  }, [refreshUserActivity]);
+
+  useEffect(() => {
+    let mounted = true;
+    queueMicrotask(() => { if (mounted) void refreshData(); });
+    const refresh = () => void refreshData();
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      mounted = false;
+      catalogRequest.current?.abort();
+    };
+  }, [refreshData]);
+
   // Public taxonomy from the Laravel API (always, regardless of Supabase).
   useEffect(() => {
     queueMicrotask(() => void refreshCategories());
@@ -410,549 +319,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshCategories]);
 
-  // Initial hydration: Supabase when configured, else localStorage preview fallback
-  useEffect(() => {
-    if (isSupabaseConfigured && supabase) {
-      let mounted = true;
-      queueMicrotask(() => {
-        if (mounted) void refreshData();
-      });
-
-      return () => {
-        mounted = false;
-      };
+  const copyPrompt = useCallback(async (prompt: Prompt, values?: Record<string, string>, historyId?: string) => {
+    if (prompt.customizable && values === undefined && !historyId) {
+      router.push(`/prompts/${prompt.slug}`);
+      return false;
     }
-    // Fallback preview hydration (no Supabase keys set yet)
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      try {
-        const storedPrompts = window.localStorage.getItem(baseKeys.prompts);
-        if (storedPrompts) {
-          const parsed = JSON.parse(storedPrompts);
-          if (Array.isArray(parsed) && parsed.length > 0) setPrompts(parsed);
-        }
-        setFavorites([]);
-        setCopyHistory([]);
-        setTotalCopiedCount(0);
-        const storedFavs = window.localStorage.getItem(STORAGE_KEYS.favorites);
-        if (storedFavs) {
-          const parsed = JSON.parse(storedFavs);
-          if (Array.isArray(parsed)) setFavorites(parsed);
-        }
-        const storedHistory = window.localStorage.getItem(STORAGE_KEYS.history);
-        if (storedHistory) {
-          const parsed = JSON.parse(storedHistory);
-          if (Array.isArray(parsed)) {
-            setCopyHistory(parsed);
-            setTotalCopiedCount(parsed.length);
-          }
-        }
-        const today = getTodayIST();
-        const savedDate = window.localStorage.getItem(baseKeys.resetDate);
-        if (savedDate !== today) {
-          window.localStorage.setItem(baseKeys.resetDate, today);
-          window.localStorage.setItem(
-            baseKeys.copies,
-            String(FREE_COPIES_LIMIT),
-          );
-          setFreeCopies(FREE_COPIES_LIMIT);
-        } else {
-          const savedCopies = window.localStorage.getItem(baseKeys.copies);
-          if (savedCopies !== null) {
-            const parsed = Number(savedCopies);
-            if (!Number.isNaN(parsed) && parsed >= 0) setFreeCopies(parsed);
-          }
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [STORAGE_KEYS, refreshData]);
-
-  // Copy raw prompt text (uses local daily tracking if fallback)
-  const copyRawText = useCallback(
-    (
-      text: string,
-      label: string,
-      meta?: Partial<CopyHistoryEntry>,
-    ): boolean => {
-      if (isSupabaseConfigured && !user.isSignedIn) {
-        showToast("Please sign in to copy prompts");
-        router.push("/login");
-        return false;
-      }
-
-      if (user.plan !== "pro" && freeCopies <= 0) {
-        setPricingModalOpen(true, true);
-        return false;
-      }
-
-      void writeToClipboard(text);
-      let toastMsg = `${label} copied!`;
-
-      if (user.plan !== "pro") {
-        const remaining = Math.max(0, freeCopies - 1);
-        setFreeCopies(remaining);
-        if (!isSupabaseConfigured) {
-          persist(baseKeys.copies, String(remaining));
-          persist(baseKeys.resetDate, getTodayIST());
-        }
-        toastMsg =
-          remaining > 0
-            ? `${label} copied · ${remaining} free ${
-                remaining === 1 ? "copy" : "copies"
-              } left today`
-            : `${label} copied · Daily free copies used`;
-      }
-
-      const entry: CopyHistoryEntry = {
-        id: `hist-${Date.now()}`,
-        promptId: meta?.promptId ?? "prompt",
-        promptSlug: meta?.promptSlug ?? "",
-        promptTitle: meta?.promptTitle ?? label,
-        category: meta?.category ?? "Marketplace",
-        aspectRatio: meta?.aspectRatio ?? "1:1",
-        copiedAt: new Date().toISOString(),
-        promptText: text,
-        source: "library",
-      };
-      setCopyHistory((prev) => {
-        const next = [entry, ...prev].slice(0, 40);
-        if (!isSupabaseConfigured) persist(STORAGE_KEYS.history, next);
-        return next;
+    if (!accountId) {
+      showToast("Sign in to copy this prompt.");
+      router.push("/login");
+      return false;
+    }
+    try {
+      const result = await api.post<{ text: string; remaining: number }>(`catalog/copies/${prompt.id}`, {
+        version: prompt.version, values: values ?? {}, history_id: historyId,
       });
-      setTotalCopiedCount((c) => c + 1);
-      showToast(toastMsg);
-      return true;
-    },
-    [
-      STORAGE_KEYS.history,
-      freeCopies,
-      persist,
-      router,
-      setPricingModalOpen,
-      showToast,
-      user.isSignedIn,
-      user.plan,
-      writeToClipboard,
-    ],
-  );
-
-  // Secure prompt copy using Supabase RPC `copy_prompt_secure`
-  const copyPrompt = useCallback(
-    async (prompt: Prompt): Promise<boolean> => {
-      const isSampleFallbackId = prompt.id.startsWith("prm-");
-      if (isSupabaseConfigured && supabase && !isSampleFallbackId) {
-        try {
-          const { data, error } = await supabase.rpc("copy_prompt_secure", {
-            p_prompt_id: prompt.id,
-          });
-
-          if (error) {
-            const msg = error.message.toUpperCase();
-            if (msg.includes("LOGIN_REQUIRED")) {
-              showToast("Please sign in to copy prompts");
-              router.push("/login");
-              return false;
-            }
-            if (
-              msg.includes("UPGRADE_REQUIRED") ||
-              msg.includes("DAILY_LIMIT_REACHED")
-            ) {
-              setPricingModalOpen(true, true);
-              return false;
-            }
-            showToast(error.message || "Unable to copy prompt right now");
-            return false;
-          }
-
-          const res = normalizeRpcCopyResult(data);
-          if (!res.success) {
-            const code = res.error || res.code || "";
-            if (code === "LOGIN_REQUIRED") {
-              showToast("Please sign in to copy prompts");
-              router.push("/login");
-              return false;
-            }
-            if (code === "UPGRADE_REQUIRED" || code === "DAILY_LIMIT_REACHED") {
-              setPricingModalOpen(true, true);
-              return false;
-            }
-            showToast(res.message || "Unable to copy prompt");
-            return false;
-          }
-
-          const textToCopy = res.prompt_text || prompt.prompt_text;
-          await writeToClipboard(textToCopy);
-          setCopiedId(prompt.id);
-
-          if (typeof res.remaining_copies === "number") {
-            setFreeCopies(res.remaining_copies);
-          } else if (user.plan !== "pro") {
-            setFreeCopies((prev) => Math.max(0, prev - 1));
-          }
-
-          setPrompts((prev) =>
-            prev.map((item) =>
-              item.id === prompt.id
-                ? {
-                    ...item,
-                    copy_count:
-                      typeof res.copy_count === "number"
-                        ? res.copy_count
-                        : item.copy_count + 1,
-                  }
-                : item,
-            ),
-          );
-
-          showToast(
-            typeof res.remaining_copies === "number" && user.plan !== "pro"
-              ? `Copied! ${res.remaining_copies} free ${
-                  res.remaining_copies === 1 ? "copy" : "copies"
-                } left today`
-              : "Copied!",
-          );
-
-          void refreshUserActivity();
-          setTimeout(() => {
-            setCopiedId((current) => (current === prompt.id ? null : current));
-          }, 1800);
-          return true;
-        } catch {
-          showToast("Network error while copying prompt");
-          return false;
-        }
-      }
-
-      // Fallback preview copy when Supabase keys aren't set yet
-      const ok = copyRawText(prompt.prompt_text, "Prompt", {
-        promptId: prompt.id,
-        promptSlug: prompt.slug,
-        promptTitle: prompt.title,
-        category: prompt.category,
-        aspectRatio: prompt.aspect_ratio,
-        source: "library",
-      });
-      if (!ok) return false;
-
+      await writeToClipboard(result.text);
       setCopiedId(prompt.id);
-      setPrompts((prev) => {
-        const next = prev.map((item) =>
-          item.id === prompt.id
-            ? { ...item, copy_count: item.copy_count + 1 }
-            : item,
-        );
-        persist(baseKeys.prompts, next);
-        return next;
-      });
-      setTimeout(() => {
-        setCopiedId((current) => (current === prompt.id ? null : current));
-      }, 1800);
+      setTimeout(() => setCopiedId((current) => current === prompt.id ? null : current), 1800);
+      setPublicPrompts((rows) => rows.map((row) => row.id === prompt.id ? { ...row, copy_count: row.copy_count + 1 } : row));
+      setFreeCopies(result.remaining);
+      void refreshUserActivity();
+      showToast("Prompt copied.");
       return true;
-    },
-    [
-      copyRawText,
-      persist,
-      refreshUserActivity,
-      router,
-      setPricingModalOpen,
-      showToast,
-      user.plan,
-      writeToClipboard,
-    ],
-  );
-
-  // Favorites toggle backed by `public.favorites`
-  const toggleFavorite = useCallback(
-    async (id: string) => {
-      const exists = favorites.includes(id);
-
-      const isSampleFallbackId = id.startsWith("prm-");
-      if (isSupabaseConfigured && supabase && !isSampleFallbackId) {
-        if (!user.isSignedIn || !user.id) {
-          showToast("Sign in to save favorites");
-          router.push("/login");
-          return;
-        }
-
-        // Optimistic update
-        setFavorites((prev) =>
-          exists ? prev.filter((item) => item !== id) : [...prev, id],
-        );
-
-        const { error } = exists
-          ? await supabase
-              .from("favorites")
-              .delete()
-              .eq("user_id", user.id)
-              .eq("prompt_id", id)
-          : await supabase
-              .from("favorites")
-              .insert({ user_id: user.id, prompt_id: id });
-
-        if (error) {
-          // Revert on failure
-          setFavorites((prev) =>
-            exists ? [...prev, id] : prev.filter((item) => item !== id),
-          );
-          showToast("Could not update favorite");
-          return;
-        }
-        showToast(exists ? "Removed from favorites" : "Saved to favorites");
-        return;
-      }
-
-      setFavorites((prev) => {
-        const next = exists
-          ? prev.filter((item) => item !== id)
-          : [...prev, id];
-        persist(STORAGE_KEYS.favorites, next);
-        showToast(exists ? "Removed from favorites" : "Saved to favorites");
-        return next;
-      });
-    },
-    [
-      STORAGE_KEYS.favorites,
-      favorites,
-      persist,
-      router,
-      showToast,
-      user.id,
-      user.isSignedIn,
-    ],
-  );
-
-  // Admin Prompt CRUD
-  const addPrompt = useCallback(
-    async (prompt: Prompt): Promise<{ ok: boolean; error?: string }> => {
-      if (isSupabaseConfigured && supabase) {
-        const { data, error } = await supabase
-          .from("prompts")
-          .insert({
-            title: prompt.title,
-            slug: prompt.slug,
-            description: prompt.description || null,
-            category_id: prompt.category_id || null,
-            style: prompt.style,
-            aspect_ratio: prompt.aspect_ratio,
-            is_premium: prompt.is_premium,
-            is_trending: prompt.is_trending,
-            image_url: prompt.image_url,
-            prompt_text: prompt.prompt_text,
-          })
-          .select("*, categories(id, name, slug)")
-          .single();
-
-        if (error) {
-          showToast(error.message || "Failed to save prompt");
-          return { ok: false, error: error.message };
-        }
-
-        const mapped = mapPromptRow(data as Record<string, unknown>);
-        setPrompts((prev) => [mapped, ...prev]);
-        showToast(`Published "${mapped.title}"`);
-        return { ok: true };
-      }
-
-      setPrompts((prev) => {
-        const next = [prompt, ...prev];
-        persist(baseKeys.prompts, next);
-        return next;
-      });
-      showToast(`Added "${prompt.title}" to marketplace`);
-      return { ok: true };
-    },
-    [persist, showToast],
-  );
-
-  const updatePrompt = useCallback(
-    async (updated: Prompt): Promise<{ ok: boolean; error?: string }> => {
-      if (isSupabaseConfigured && supabase) {
-        const { data, error } = await supabase
-          .from("prompts")
-          .update({
-            title: updated.title,
-            description: updated.description || null,
-            category_id: updated.category_id || null,
-            style: updated.style,
-            aspect_ratio: updated.aspect_ratio,
-            is_premium: updated.is_premium,
-            is_trending: updated.is_trending,
-            image_url: updated.image_url,
-            prompt_text: updated.prompt_text,
-          })
-          .eq("id", updated.id)
-          .select("*, categories(id, name, slug)")
-          .single();
-
-        if (error) {
-          showToast(error.message || "Failed to update prompt");
-          return { ok: false, error: error.message };
-        }
-
-        const mapped = mapPromptRow(data as Record<string, unknown>);
-        setPrompts((prev) =>
-          prev.map((item) => (item.id === mapped.id ? mapped : item)),
-        );
-        showToast(`Updated "${mapped.title}"`);
-        return { ok: true };
-      }
-
-      setPrompts((prev) => {
-        const next = prev.map((item) =>
-          item.id === updated.id ? updated : item,
-        );
-        persist(baseKeys.prompts, next);
-        return next;
-      });
-      showToast(`Updated "${updated.title}"`);
-      return { ok: true };
-    },
-    [persist, showToast],
-  );
-
-  const deletePrompt = useCallback(
-    async (id: string) => {
-      if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase.from("prompts").delete().eq("id", id);
-        if (error) {
-          showToast(error.message || "Failed to delete prompt");
-          return;
-        }
-      }
-
-      setPrompts((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        if (!isSupabaseConfigured) persist(baseKeys.prompts, next);
-        return next;
-      });
-      setFavorites((prev) => {
-        const next = prev.filter((fid) => fid !== id);
-        if (!isSupabaseConfigured) persist(STORAGE_KEYS.favorites, next);
-        return next;
-      });
-      showToast("Prompt deleted");
-    },
-    [STORAGE_KEYS.favorites, persist, showToast],
-  );
-
-  const togglePromptTrending = useCallback(
-    async (prompt: Prompt) => {
-      const nextValue = !prompt.is_trending;
-      if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase
-          .from("prompts")
-          .update({ is_trending: nextValue })
-          .eq("id", prompt.id);
-        if (error) {
-          showToast(error.message || "Could not update trending status");
-          return;
-        }
-      }
-      setPrompts((prev) => {
-        const next = prev.map((item) =>
-          item.id === prompt.id ? { ...item, is_trending: nextValue } : item,
-        );
-        if (!isSupabaseConfigured) persist(baseKeys.prompts, next);
-        return next;
-      });
-      showToast(nextValue ? "Marked as Trending" : "Removed from Trending");
-    },
-    [persist, showToast],
-  );
-
-  const togglePromptPremium = useCallback(
-    async (prompt: Prompt) => {
-      const nextValue = !prompt.is_premium;
-      if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase
-          .from("prompts")
-          .update({ is_premium: nextValue })
-          .eq("id", prompt.id);
-        if (error) {
-          showToast(error.message || "Could not update access tier");
-          return;
-        }
-      }
-      setPrompts((prev) => {
-        const next = prev.map((item) =>
-          item.id === prompt.id ? { ...item, is_premium: nextValue } : item,
-        );
-        if (!isSupabaseConfigured) persist(baseKeys.prompts, next);
-        return next;
-      });
-      showToast(nextValue ? "Set to Premium (Pro)" : "Set to Free");
-    },
-    [persist, showToast],
-  );
-
-  // Plans
-  const upgradeToPro = useCallback(async () => {
-    if (isSupabaseConfigured && supabase) {
-      if (!user.isSignedIn || !user.id) {
-        showToast("Please sign in to upgrade to Pro");
-        router.push("/login");
-        return;
-      }
-      const { error } = await supabase
-        .from("profiles")
-        .update({ plan: "pro" })
-        .eq("id", user.id);
-      if (error) {
-        showToast(
-          error.message ||
-            "Upgrade requires payment confirmation on the server.",
-        );
-        return;
-      }
+    } catch (error) {
+      if (error instanceof ApiError && [403, 429].includes(error.status)) setPricingModalOpen(true, error.status === 429);
+      showToast(error instanceof Error ? error.message : "Could not copy prompt.");
+      return false;
     }
-    setUser((prev) => {
-      const next = { ...prev, plan: "pro" as PlanTier };
-      if (!isSupabaseConfigured) persist(baseKeys.user, next);
-      return next;
-    });
-    showToast("Welcome to 1stPrompt Pro — unlimited copies unlocked");
-  }, [persist, router, showToast, user.id, user.isSignedIn]);
+  }, [accountId, router, showToast, refreshUserActivity, setPricingModalOpen, writeToClipboard]);
 
-  const downgradeToFree = useCallback(async () => {
-    if (isSupabaseConfigured && supabase && user.id) {
-      const { error } = await supabase
-        .from("profiles")
-        .update({ plan: "free" })
-        .eq("id", user.id);
-      if (error) {
-        showToast(error.message || "Could not update plan right now");
-        return;
-      }
+  const toggleFavorite = useCallback(async (id: string) => {
+    if (!accountId) { router.push("/login"); return; }
+    const saved = favorites.includes(id);
+    try {
+      if (saved) await api.delete(`catalog/favorites/${id}`);
+      else await api.put(`catalog/favorites/${id}`, {});
+      setFavorites((current) => saved ? current.filter((item) => item !== id) : [...new Set([...current, id])]);
+      showToast(saved ? "Removed from saved prompts." : "Prompt saved.");
+    } catch {
+      showToast("Could not update saved prompts.");
     }
-    setUser((prev) => {
-      const next = { ...prev, plan: "free" as PlanTier };
-      if (!isSupabaseConfigured) persist(baseKeys.user, next);
-      return next;
-    });
-    showToast("Switched to Free Starter plan");
-  }, [persist, showToast, user.id]);
+  }, [accountId, favorites, router, showToast]);
 
-  const resetDailyCopies = useCallback(() => {
-    setFreeCopies(FREE_COPIES_LIMIT);
-    if (!isSupabaseConfigured) {
-      persist(baseKeys.copies, String(FREE_COPIES_LIMIT));
-      persist(baseKeys.resetDate, getTodayIST());
-    }
-    showToast("2 daily free copies restored");
-  }, [persist, showToast]);
+  const upgradeToPro = useCallback(async () => showToast("Contact support to activate a paid plan."), [showToast]);
+  const downgradeToFree = useCallback(async () => showToast("Contact support to change your plan."), [showToast]);
+  const resetDailyCopies = useCallback(() => void refreshUserActivity(), [refreshUserActivity]);
 
+  const lastAccountId = useRef<number | undefined>(undefined);
   const apply = useCallback((a: Account | null) => {
+    if (lastAccountId.current !== a?.id) {
+      lastAccountId.current = a?.id;
+      activityRequest.current?.abort();
+      setFavorites([]);
+      setCopyHistory([]);
+      setFreeCopies(FREE_COPIES_LIMIT);
+      setTotalCopiedCount(0);
+    }
     setAccount(a);
     setUser(
       a
         ? {
-            id: a.external_auth_id ?? undefined,
+            id: String(a.id),
             name: a.name,
             email: a.email,
             businessName: a.business_name ?? "",
@@ -1088,8 +515,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(
     () => ({
-      isSupabaseReady: isSupabaseConfigured,
+      serverManagedPlans: true,
       isLoadingData: isLoadingData || loadingCategories,
+      catalogLoading: isLoadingData,
+      catalogError,
       authLoading,
       account,
       reloadAccount,
@@ -1107,13 +536,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSearchQuery,
       copiedId,
       copyPrompt,
-      copyRawText,
       toggleFavorite,
-      addPrompt,
-      updatePrompt,
-      deletePrompt,
-      togglePromptTrending,
-      togglePromptPremium,
       refreshData,
       refreshCategories,
       refreshUserActivity,
@@ -1138,8 +561,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setDocsModalOpen,
       favoritesModalOpen,
       setFavoritesModalOpen,
-      categoriesError,
-      retryCategories: refreshCategories,
+      categoriesError: categoriesError ?? catalogError,
+      retryCategories: async () => { await Promise.all([refreshCategories(), refreshData()]); },
     }),
     [
       isLoadingData,
@@ -1147,6 +570,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       account,
       reloadAccount,
       publicPrompts,
+      catalogError,
       loadingCategories,
       categories,
       catalogTags,
@@ -1159,13 +583,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       searchQuery,
       copiedId,
       copyPrompt,
-      copyRawText,
       toggleFavorite,
-      addPrompt,
-      updatePrompt,
-      deletePrompt,
-      togglePromptTrending,
-      togglePromptPremium,
       refreshData,
       refreshCategories,
       refreshUserActivity,

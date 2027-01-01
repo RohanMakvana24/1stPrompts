@@ -67,6 +67,19 @@ export function validatePromptForm(
     errors.category_id = "Select an active category before publishing.";
   }
 
+  if (options.forPublish && form.prompt_type === "customizable") {
+    if (!form.allow_customization || form.customization_fields.length === 0) {
+      errors.customization_schema = "Enable customization and add at least one field before publishing.";
+    }
+
+    const keys = new Set(form.customization_fields.map((field) => field.key.trim()));
+    const placeholders = `${form.template_content}
+${form.negative_prompt}`.matchAll(/\{\{([^{}]*)\}\}/g);
+    if (Array.from(placeholders).some((match) => !keys.has(match[1].trim()))) {
+      errors.template_content = "Every {{variable}} in the templates needs a matching field key.";
+    }
+  }
+
   return errors;
 }
 

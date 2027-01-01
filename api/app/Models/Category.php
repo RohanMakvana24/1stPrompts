@@ -85,6 +85,21 @@ class Category extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
+    public function catalogPrompts(): HasMany
+    {
+        return config('catalog.use_managed_prompts') ? $this->prompts() : $this->promptRefs();
+    }
+
+    public function publicCatalogPrompts(): HasMany
+    {
+        $relation = $this->catalogPrompts();
+        if (config('catalog.use_managed_prompts')) {
+            $relation->where('prompts.status', 'published')->where('prompts.published_at', '<=', now());
+        }
+
+        return $relation;
+    }
+
     public function promptRefs(): HasMany
     {
         return $this->hasMany(CatalogPromptRef::class, 'category_id');

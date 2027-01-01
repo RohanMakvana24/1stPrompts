@@ -22,7 +22,7 @@ class TagController extends Controller
             $query = Tag::query()
                 ->active()
                 ->ordered()
-                ->withCount('promptRefs as usage_count');
+                ->withCount('publicCatalogPrompts as usage_count');
 
             if ($search !== '') {
                 $like = '%'.addcslashes($search, '%_\\').'%';
@@ -46,7 +46,7 @@ class TagController extends Controller
         $tag = Tag::query()
             ->active()
             ->where('slug', $slug)
-            ->withCount('promptRefs as usage_count')
+            ->withCount('publicCatalogPrompts as usage_count')
             ->first();
 
         if (! $tag instanceof Tag) {

@@ -38,7 +38,7 @@ class CategoryController extends Controller
         $filters = $request->validated();
         $query = Category::query()
             ->with(['parent:id,name,slug', 'creator:id,name'])
-            ->withCount(['promptRefs as prompt_count', 'children as children_count']);
+            ->withCount(['catalogPrompts as prompt_count', 'children as children_count']);
 
         $trashed = $filters['trashed'] ?? 'except';
 
@@ -100,7 +100,7 @@ class CategoryController extends Controller
 
         $categories = Category::query()
             ->with('parent:id,name,slug')
-            ->withCount(['promptRefs as prompt_count', 'children as children_count'])
+            ->withCount(['catalogPrompts as prompt_count', 'children as children_count'])
             ->ordered()
             ->get();
 
@@ -115,7 +115,7 @@ class CategoryController extends Controller
         $this->authorize('view', $category);
 
         $category->load(['parent:id,name,slug', 'creator:id,name', 'children' => fn ($q) => $q->ordered()])
-            ->loadCount(['promptRefs as prompt_count', 'children as children_count']);
+            ->loadCount(['catalogPrompts as prompt_count', 'children as children_count']);
 
         return response()->json([
             'success' => true,
@@ -172,7 +172,7 @@ class CategoryController extends Controller
             'success' => true,
             'message' => 'Category created successfully.',
             'data' => new AdminCategoryResource(
-                $category->load(['parent:id,name,slug'])->loadCount(['promptRefs as prompt_count', 'children as children_count'])
+                $category->load(['parent:id,name,slug'])->loadCount(['catalogPrompts as prompt_count', 'children as children_count'])
             ),
         ], 201);
     }
@@ -251,7 +251,7 @@ class CategoryController extends Controller
             'message' => 'Category updated successfully.',
             'data' => new AdminCategoryResource(
                 $category->fresh()->load(['parent:id,name,slug', 'creator:id,name'])
-                    ->loadCount(['promptRefs as prompt_count', 'children as children_count'])
+                    ->loadCount(['catalogPrompts as prompt_count', 'children as children_count'])
             ),
         ]);
     }
@@ -268,7 +268,7 @@ class CategoryController extends Controller
             ]);
         }
 
-        $promptCount = $category->promptRefs()->count() + $category->prompts()->withTrashed()->count();
+        $promptCount = $category->prompts()->withTrashed()->count() + (config('catalog.use_managed_prompts') ? 0 : $category->promptRefs()->count());
 
         if ($promptCount > 0) {
             throw ValidationException::withMessages([

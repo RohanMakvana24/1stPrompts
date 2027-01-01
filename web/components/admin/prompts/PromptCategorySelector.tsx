@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, ChevronDown, ExternalLink, Search } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ExternalLink, RefreshCw, Search } from "lucide-react";
 import type { AdminCategory } from "@/lib/taxonomy";
 
 export function PromptCategorySelector({
@@ -13,6 +13,7 @@ export function PromptCategorySelector({
   disabled,
   canManageCategories,
   fieldError,
+  onRetry,
   onChange,
 }: {
   categories: AdminCategory[];
@@ -22,6 +23,7 @@ export function PromptCategorySelector({
   disabled: boolean;
   canManageCategories: boolean;
   fieldError?: string;
+  onRetry: () => void;
   onChange: (categoryId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -187,7 +189,16 @@ export function PromptCategorySelector({
       )}
       {error && (
         <p className="pe-error" role="alert">
-          {error}
+          <span>{error}</span>{" "}
+          <button
+            type="button"
+            className="pe-inline-link inline-flex items-center gap-1"
+            disabled={loading}
+            onClick={onRetry}
+          >
+            <RefreshCw size={12} aria-hidden="true" />
+            Retry
+          </button>
         </p>
       )}
       {fieldError && (

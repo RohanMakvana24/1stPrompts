@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -11,9 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import { ASPECT_RATIOS, DESIGN_STYLES } from '@/lib/data';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { mapPromptRow } from '@/lib/supabase-data';
-import type { Prompt } from '@/lib/types';
 import { useApp } from '@/components/AppProvider';
 import PromptCard from '@/components/PromptCard';
 import PromptCardSkeleton from '@/components/PromptCardSkeleton';
@@ -29,7 +26,9 @@ function ExploreContent({
   initialQuery: string;
 }) {
   const {
-    isLoadingData,
+    catalogLoading,
+    catalogError,
+    refreshData,
     prompts,
     categories,
     catalogTags,
@@ -54,9 +53,6 @@ function ExploreContent({
   const [localSearch, setLocalSearch] = useState(initialQuery || searchQuery);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-  const [supabaseResults, setSupabaseResults] = useState<Prompt[] | null>(null);
-  const [queryLoading, setQueryLoading] = useState(false);
-
   const filterCategories = useMemo(
     () =>
       categories.filter(
@@ -66,86 +62,6 @@ function ExploreContent({
   );
 
   const effectiveQuery = (localSearch || searchQuery).trim();
-
-  // Live Supabase `ilike` + filter queries when configured
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
-    let active = true;
-
-    const timer = setTimeout(async () => {
-      if (!supabase) return;
-      setQueryLoading(true);
-      try {
-        const selectClause =
-          selectedCategories.length > 0
-            ? '*, categories!inner(id, name, slug)'
-            : '*, categories(id, name, slug)';
-
-        let query = supabase.from('prompts').select(selectClause);
-
-        if (selectedCategories.length > 0) {
-          query = query.in('categories.slug', selectedCategories);
-        }
-        if (selectedStyles.length > 0) {
-          query = query.in('style', selectedStyles);
-        }
-        if (selectedRatios.length > 0) {
-          query = query.in('aspect_ratio', selectedRatios);
-        }
-        if (accessType === 'free') {
-          query = query.eq('is_premium', false);
-        } else if (accessType === 'premium') {
-          query = query.eq('is_premium', true);
-        }
-        if (effectiveQuery) {
-          const safe = effectiveQuery.replace(/[,()*]/g, ' ').trim();
-          if (safe) {
-            query = query.or(
-              `title.ilike.%${safe}%,description.ilike.%${safe}%,prompt_text.ilike.%${safe}%`
-            );
-          }
-        }
-
-        if (sortBy === 'latest') {
-          query = query.order('created_at', { ascending: false });
-        } else if (sortBy === 'most-copied') {
-          query = query.order('copy_count', { ascending: false });
-        } else {
-          query = query
-            .order('is_trending', { ascending: false })
-            .order('copy_count', { ascending: false });
-        }
-
-        const { data, error } = await query;
-        if (!active) return;
-        if (!error && Array.isArray(data)) {
-          setSupabaseResults(
-            data.map((row) =>
-              mapPromptRow(row as unknown as Record<string, unknown>)
-            )
-          );
-        } else {
-          setSupabaseResults([]);
-        }
-      } catch {
-        if (active) setSupabaseResults(null);
-      } finally {
-        if (active) setQueryLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [
-    selectedCategories,
-    selectedStyles,
-    selectedRatios,
-    accessType,
-    effectiveQuery,
-    sortBy,
-  ]);
 
   const toggleItem = (
     list: string[],
@@ -228,23 +144,10 @@ function ExploreContent({
     sortBy,
   ]);
 
-  const filteredSource =
-    isSupabaseConfigured && supabaseResults !== null
-      ? supabaseResults
-      : clientFiltered;
-
-  const bySlug = new Map(categories.map((c) => [c.slug, c]));
-  const displayedPrompts = filteredSource.flatMap((p) => {
-    const category = bySlug.get(p.category_slug);
-    if (!category) return [];
-    if (
-      selectedTags.length &&
-      !selectedTags.some((t) => category.prompt_tags?.[p.slug]?.includes(t))
-    )
-      return [];
-    return [{ ...p, category: category.name }];
-  });
-  const loading = isLoadingData || queryLoading;
+  const displayedPrompts = clientFiltered.filter((prompt) =>
+    !selectedTags.length || selectedTags.some((tag) => prompt.tag_slugs?.includes(tag))
+  );
+  const loading = catalogLoading && prompts.length === 0;
 
   const filterPanel = (
     <div className="space-y-6">
@@ -297,14 +200,14 @@ function ExploreContent({
 
       {categoriesError && (
         <button onClick={() => void retryCategories()}>
-          Retry loading categories
+          Retry loading catalog
         </button>
       )}
-      {catalogTags.some((t) => t.usage_count > 0) && (
+      {catalogTags.some((t) => prompts.some((prompt) => prompt.tag_slugs?.includes(t.slug))) && (
         <fieldset className="flex flex-wrap gap-2">
           <legend className="mb-2 text-xs font-semibold">Tags</legend>
           {catalogTags
-            .filter((t) => t.usage_count > 0)
+            .filter((t) => prompts.some((prompt) => prompt.tag_slugs?.includes(t.slug)))
             .map((t) => (
               <button
                 type="button"
@@ -415,8 +318,7 @@ function ExploreContent({
         </div>
 
         <span className="font-mono text-[12.5px] tabular-nums text-[#71717A]">
-          {displayedPrompts.length}{' '}
-          {displayedPrompts.length === 1 ? 'template' : 'templates'}
+          {loading ? 'Loading templates?' : catalogError ? 'Catalog unavailable' : `${displayedPrompts.length} ${displayedPrompts.length === 1 ? 'template' : 'templates'}`}
         </span>
       </div>
 
@@ -491,6 +393,11 @@ function ExploreContent({
               {Array.from({ length: 6 }).map((_, i) => (
                 <PromptCardSkeleton key={i} />
               ))}
+            </div>
+          ) : catalogError ? (
+            <div className="py-12 text-center" role="status">
+              <p>{catalogError}</p>
+              <button className="mt-3 underline" onClick={() => void refreshData()}>Retry loading templates</button>
             </div>
           ) : displayedPrompts.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#E4E4E7] bg-[#FAFAFA] py-20 text-center">

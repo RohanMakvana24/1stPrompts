@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Enums\PromptAccessType;
 use App\Enums\PromptType;
+use App\Support\PromptCustomization;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -43,7 +44,7 @@ class StorePromptRequest extends FormRequest
             'template_content' => ['required', 'string', 'max:50000'],
             'negative_prompt' => ['nullable', 'string', 'max:10000'],
             'change_notes' => ['nullable', 'string', 'max:1000'],
-            // Explicitly disallow ownership, engagement, status, and schema writes on create.
+            // Explicitly disallow ownership, engagement, status, writes on create.
             'status' => ['prohibited'],
             'published_at' => ['prohibited'],
             'published_version_id' => ['prohibited'],
@@ -53,7 +54,7 @@ class StorePromptRequest extends FormRequest
             'view_count' => ['prohibited'],
             'copy_count' => ['prohibited'],
             'favorite_count' => ['prohibited'],
-            'customization_schema' => ['prohibited'],
+            ...PromptCustomization::rules(),
         ];
     }
 }

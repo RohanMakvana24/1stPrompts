@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -31,6 +31,7 @@ import {
   type PromptFormState,
 } from "@/lib/admin-prompts";
 import { validatePromptForm } from "@/lib/prompt-validation";
+import { PromptCustomizationBuilder } from "./PromptCustomizationBuilder";
 import { PromptAISettings } from "./PromptAISettings";
 import { PromptBasicFields } from "./PromptBasicFields";
 import { PromptCategorySelector } from "./PromptCategorySelector";
@@ -82,6 +83,8 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
   );
   const [createdDraftId, setCreatedDraftId] = useState<number | null>(null);
   const submittingRef = useRef(false);
+  const toggleRequestRef = useRef(0);
+  const uploadingImages = pendingImages.some((image) => image.status === "uploading");
 
   const dirty = useMemo(
     () => JSON.stringify(form) !== initialJson || pendingImages.length > 0,
@@ -131,46 +134,127 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
     }, 4000);
   }
 
-  function applyDetail(detail: AdminPromptDetail) {
+  const normalizeImages = useCallback((list: AdminPromptImage[] | undefined): AdminPromptImage[] => {
+    const unique = new Map<number, AdminPromptImage>();
+    for (const img of list ?? []) {
+      unique.set(img.id, img);
+    }
+    const ordered = Array.from(unique.values()).sort(
+      (a, b) => a.sort_order - b.sort_order || a.id - b.id,
+    );
+    if (ordered.length > 0 && !ordered.some((img) => img.is_primary)) {
+      ordered[0] = { ...ordered[0], is_primary: true };
+    }
+    return ordered;
+  }, []);
+
+  const applyDetail = useCallback((detail: AdminPromptDetail) => {
     setPrompt(detail);
     const nextForm = promptDetailToForm(detail);
     setForm(nextForm);
     setInitialJson(JSON.stringify(nextForm));
-    setImages(detail.images ?? []);
+    setImages(normalizeImages(detail.images));
     setSlugTouched(true);
     setConflict(false);
+  }, [normalizeImages]);
+
+  /**
+   * After an image mutation, refresh the effective gallery and the edit_token.
+   * Adopt a newer token only when the server's saved form fields still match
+   * our previous saved baseline. Any other administrator's field edits must
+   * surface as a genuine 409 conflict rather than being silently overwritten.
+   */
+  async function syncAfterImageMutation(): Promise<AdminPromptImage[]> {
+    if (!prompt) return [];
+    const currentPromptId = prompt.id;
+    const detail = await fetchAdminPrompt(currentPromptId);
+    const effectiveImages = normalizeImages(detail.images);
+    setImages(effectiveImages);
+
+    const serverFormJson = JSON.stringify(promptDetailToForm(detail));
+    if (serverFormJson !== initialJson) {
+      setConflict(true);
+      notify(
+        "Conflict: another administrator updated this prompt while images were changing. Your local edits are preserved; reload latest to reconcile.",
+        "error",
+      );
+      return effectiveImages;
+    }
+
+    setPrompt(detail);
+    setConflict(false);
+    return effectiveImages;
+  }
+
+  async function loadAllPages<T>(path: string): Promise<T[]> {
+    const perPage = 50;
+    const collected: T[] = [];
+    let page = 1;
+    let lastPage = 1;
+
+    while (page <= lastPage) {
+      const separator = path.includes("?") ? "&" : "?";
+      const res = await api.get<{
+        data: T[];
+        meta?: { current_page?: number; last_page?: number };
+      }>(`${path}${separator}per_page=${perPage}&page=${page}`);
+
+      const rows = Array.isArray(res.data) ? res.data : [];
+      for (const row of rows) {
+        collected.push(row);
+      }
+
+      const metaLast = Number(res.meta?.last_page ?? 1);
+      lastPage = Number.isFinite(metaLast) && metaLast > 0 ? metaLast : 1;
+      page += 1;
+
+      // Defensive guard against malformed pagination metadata.
+      if (page > 200) break;
+    }
+
+    // Dedupe by numeric/string id when present.
+    const seen = new Set<string>();
+    return collected.filter((item) => {
+      const id = (item as { id?: unknown })?.id;
+      const key = id === undefined || id === null ? "" : String(id);
+      if (!key) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  async function loadCategories() {
+    setCatLoading(true);
+    setCatError("");
+    try {
+      const rows = await loadAllPages<AdminCategory>("admin/categories");
+      setCategories(rows);
+    } catch {
+      setCatError("Could not load categories.");
+    } finally {
+      setCatLoading(false);
+    }
+  }
+
+  async function loadTags() {
+    setTagLoading(true);
+    setTagError("");
+    try {
+      const rows = await loadAllPages<AdminTag>("admin/tags");
+      setTags(rows);
+    } catch {
+      setTagError("Could not load tags.");
+    } finally {
+      setTagLoading(false);
+    }
   }
 
   // Load categories & tags from existing admin APIs.
   useEffect(() => {
-    let alive = true;
-    api
-      .get<{ data: AdminCategory[] }>("admin/categories?per_page=100")
-      .then((r) => {
-        if (alive) setCategories(r.data ?? []);
-      })
-      .catch(() => {
-        if (alive) setCatError("Could not load categories.");
-      })
-      .finally(() => {
-        if (alive) setCatLoading(false);
-      });
-
-    api
-      .get<{ data: AdminTag[] }>("admin/tags?per_page=100")
-      .then((r) => {
-        if (alive) setTags(r.data ?? []);
-      })
-      .catch(() => {
-        if (alive) setTagError("Could not load tags.");
-      })
-      .finally(() => {
-        if (alive) setTagLoading(false);
-      });
-
-    return () => {
-      alive = false;
-    };
+    void loadCategories();
+    void loadTags();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Load existing prompt on edit route.
@@ -203,7 +287,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
     return () => {
       alive = false;
     };
-  }, [isNew, promptId]);
+  }, [applyDetail, isNew, promptId]);
 
   // Warn before browser tab close / refresh when dirty.
   useEffect(() => {
@@ -249,7 +333,21 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
       template_content: form.template_content,
       negative_prompt: form.negative_prompt.trim() || null,
       change_notes: form.change_notes.trim() || null,
+      customization_schema: form.prompt_type === "customizable" && form.customization_fields.length
+        ? { fields: form.customization_fields.map((field) => ({
+            key: field.key.trim(),
+            label: field.label.trim(),
+            type: field.type,
+            required: field.required,
+            default: field.default?.trim() || null,
+            ...(field.type === "dropdown" ? { options: (field.options ?? []).map((option) => option.trim()).filter(Boolean) } : {}),
+          })) }
+        : null,
     };
+
+    if (mode === "update" && !canViewContent) {
+      delete payload.customization_schema;
+    }
 
     if (mode === "create" || !isPublishedOrEverPublished) {
       if (form.slug.trim()) payload.slug = form.slug.trim();
@@ -300,25 +398,35 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
     notify(err instanceof Error ? err.message : fallback, "error");
   }
 
-  async function uploadQueuedImages(targetId: number): Promise<number> {
+  async function refreshAfterQueuedUpload(targetId: number, baselineJson: string) {
+    const detail = await fetchAdminPrompt(targetId);
+    const effectiveImages = normalizeImages(detail.images);
+    setImages(effectiveImages);
+    if (JSON.stringify(promptDetailToForm(detail)) === baselineJson) {
+      setPrompt(detail);
+    }
+  }
+
+  async function uploadQueuedImages(targetId: number, baselineJson = initialJson): Promise<number> {
     let failed = 0;
     const queue = [...pendingImages];
-    const uploadedList: AdminPromptImage[] = [];
+    const completedKeys = new Set<string>();
 
     for (let i = 0; i < queue.length; i++) {
       const item = queue[i];
+      if (completedKeys.has(item.key)) continue;
       setPendingImages((prev) =>
         prev.map((p) =>
           p.key === item.key ? { ...p, status: "uploading", progress: 0 } : p,
         ),
       );
       try {
-        const img = await uploadPromptImage(
+        await uploadPromptImage(
           targetId,
           item.file,
           {
             alt_text: item.altText || undefined,
-            is_primary: images.length === 0 && uploadedList.length === 0,
+            is_primary: images.length === 0 && i === 0,
           },
           (pct) =>
             setPendingImages((prev) =>
@@ -327,10 +435,16 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
               ),
             ),
         );
-        uploadedList.push(img);
+        completedKeys.add(item.key);
         URL.revokeObjectURL(item.previewUrl);
         setPendingImages((prev) => prev.filter((p) => p.key !== item.key));
+        try {
+          await refreshAfterQueuedUpload(targetId, baselineJson);
+        } catch {
+          notify("Image uploaded, but refreshing editor state failed. Reload to verify.", "error");
+        }
       } catch (err) {
+        if (completedKeys.has(item.key)) continue;
         failed++;
         setPendingImages((prev) =>
           prev.map((p) =>
@@ -351,7 +465,11 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
   }
 
   async function saveDraft(publishAfter?: string | boolean) {
-    if (submittingRef.current || busy) return;
+    if (submittingRef.current || busy || uploadingImages || conflict) return;
+    if (publishAfter && pendingImages.some((image) => image.status === "error")) {
+      notify("Publishing is blocked until failed images are retried or discarded.", "error");
+      return;
+    }
     const errors = validatePromptForm(form, {
       forPublish: Boolean(publishAfter),
     });
@@ -372,6 +490,8 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
         targetPrompt = await createAdminPrompt(buildPayload("create"));
         setCreatedDraftId(targetPrompt.id);
         setPrompt(targetPrompt);
+        setInitialJson(JSON.stringify(promptDetailToForm(targetPrompt)));
+        setImages(normalizeImages(targetPrompt.images));
       } else {
         const activeId = (prompt?.id ?? createdDraftId) as number;
         targetPrompt = await updateAdminPrompt(
@@ -383,17 +503,16 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
       }
 
       if (pendingImages.length > 0) {
-        const failedCount = await uploadQueuedImages(targetPrompt.id);
+        const savedFormJson = JSON.stringify(promptDetailToForm(targetPrompt));
+        setInitialJson(savedFormJson);
+        const failedCount = await uploadQueuedImages(targetPrompt.id, savedFormJson);
         if (failedCount > 0) {
-          const refreshed = await fetchAdminPrompt(targetPrompt.id);
-          applyDetail(refreshed);
+          // Keep the created draft ID and failed File objects in memory.
+          // Do not navigate away or reset the form; retry below.
           notify(
-            `Draft saved, but ${failedCount} image(s) failed to upload. Retry below.`,
+            `Draft saved, but ${failedCount} image(s) failed to upload. Retry or discard below. Publishing is blocked until uploads complete.`,
             "error",
           );
-          if (isNew) {
-            router.replace(`/admin/prompts/${targetPrompt.id}/edit`);
-          }
           return;
         }
       }
@@ -477,25 +596,52 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
     kind: "featured" | "trending" | "access",
     value: boolean | "free" | "premium",
   ) {
-    if (!prompt || busy) return;
+    if (!prompt || busy || uploadingImages || conflict) return;
+    const target = prompt;
+    const seq = ++toggleRequestRef.current;
+    const prevPrompt = prompt;
+
+    const field: "is_featured" | "is_trending" | "access_type" =
+      kind === "featured"
+        ? "is_featured"
+        : kind === "trending"
+          ? "is_trending"
+          : "access_type";
+    const body =
+      kind === "featured"
+        ? { is_featured: Boolean(value) }
+        : kind === "trending"
+          ? { is_trending: Boolean(value) }
+          : { access_type: value };
+
     setBusy(true);
     try {
-      const body =
-        kind === "featured"
-          ? { is_featured: Boolean(value) }
-          : kind === "trending"
-            ? { is_trending: Boolean(value) }
-            : { access_type: value };
       const res = await api.patch<{ data: AdminPromptDetail }>(
-        `admin/prompts/${prompt.id}/${kind}`,
+        `admin/prompts/${target.id}/${kind}`,
         body,
       );
-      applyDetail(res.data);
+      if (seq !== toggleRequestRef.current) return;
+
+      const fresh = res.data;
+      const serverForm = promptDetailToForm(fresh);
+      const baseline = JSON.parse(initialJson) as PromptFormState;
+      const nextBaseline = { ...baseline, [field]: serverForm[field] };
+      if (JSON.stringify(serverForm) !== JSON.stringify(nextBaseline)) {
+        setConflict(true);
+        notify("Visibility updated. Another administrator also edited this prompt. Reload the latest version before saving.", "error");
+        return;
+      }
+      setPrompt(fresh);
+      setInitialJson(JSON.stringify(nextBaseline));
       notify("Visibility updated.");
     } catch (err) {
+      if (seq !== toggleRequestRef.current) return;
+      // Roll back only the optimistic field; preserve all other unsaved edits.
+      setPrompt((curr) => (curr && curr.id === target.id ? prevPrompt : curr));
+      setForm((curr) => ({ ...curr, [field]: prevPrompt[field] }));
       handleApiError(err, "Could not update setting.");
     } finally {
-      setBusy(false);
+      if (seq === toggleRequestRef.current) setBusy(false);
     }
   }
 
@@ -615,7 +761,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
             <button
               type="button"
               className="pe-btn"
-              disabled={busy}
+              disabled={busy || uploadingImages || conflict}
               onClick={() => void saveDraft(false)}
             >
               <Save size={15} aria-hidden="true" />
@@ -627,11 +773,9 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
               type="button"
               className="pe-btn is-primary"
               disabled={
-                busy ||
+                busy || uploadingImages || conflict ||
                 (form.prompt_type === "customizable" &&
-                  !Array.isArray(
-                    prompt?.draft_version?.customization_schema?.fields,
-                  ))
+                  form.customization_fields.length === 0)
               }
               onClick={() => void saveDraft(true)}
             >
@@ -681,6 +825,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
                 prev.map((p) => (p.key === key ? { ...p, ...patch } : p)),
               )
             }
+            onAfterImageMutation={syncAfterImageMutation}
             onNotify={notify}
           />
 
@@ -690,6 +835,15 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
             disabled={busy || !canEdit}
             onChange={updateField}
           />
+
+          {form.prompt_type === "customizable" && canViewContent && (
+            <PromptCustomizationBuilder
+              form={form}
+              errors={fieldErrors}
+              disabled={busy || !canEdit}
+              onChange={(fields) => updateField("customization_fields", fields)}
+            />
+          )}
 
           <PromptSEOSettings
             form={form}
@@ -705,7 +859,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
             form={form}
             isNew={isNew}
             dirty={dirty}
-            busy={busy}
+            busy={busy || uploadingImages || conflict}
             canEdit={canEdit}
             canPublish={canPublish}
             canArchive={canArchive}
@@ -763,6 +917,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
               disabled={busy || !canEdit}
               canManageCategories={hasPerm("categories.view")}
               fieldError={fieldErrors.category_id}
+              onRetry={() => void loadCategories()}
               onChange={(val) => updateField("category_id", val)}
             />
             <PromptTagSelector
@@ -773,6 +928,7 @@ export function PromptEditor({ promptId }: { promptId?: number }) {
               disabled={busy || !canEdit}
               canManageTags={hasPerm("tags.view")}
               fieldError={fieldErrors.tag_ids}
+              onRetry={() => void loadTags()}
               onChange={(ids) => updateField("tag_ids", ids)}
             />
           </section>

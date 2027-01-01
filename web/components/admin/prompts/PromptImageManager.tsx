@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -49,6 +49,7 @@ export function PromptImageManager({
   onPendingAdd,
   onPendingRemove,
   onPendingUpdate,
+  onAfterImageMutation,
   onNotify,
 }: {
   promptId: number | null;
@@ -60,8 +61,18 @@ export function PromptImageManager({
   onPendingAdd: (items: PendingLocalImage[]) => void;
   onPendingRemove: (key: string) => void;
   onPendingUpdate: (key: string, patch: Partial<PendingLocalImage>) => void;
+  onAfterImageMutation: () => Promise<AdminPromptImage[] | void>;
   onNotify: (message: string, tone?: "ok" | "error") => void;
 }) {
+  const imagesRef = useRef(images);
+  const pendingRef = useRef(pendingImages);
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+  useEffect(() => {
+    pendingRef.current = pendingImages;
+  }, [pendingImages]);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [draggingOver, setDraggingOver] = useState(false);
@@ -160,8 +171,9 @@ export function PromptImageManager({
 
     // Immediate upload on edit route.
     onPendingAdd(accepted);
+    pendingRef.current = [...pendingRef.current, ...accepted];
     for (let i = 0; i < accepted.length; i++) {
-      await uploadSinglePending(accepted[i], images.length === 0 && i === 0);
+      await uploadSinglePending(accepted[i], imagesRef.current.length === 0);
     }
   }
 
@@ -169,31 +181,53 @@ export function PromptImageManager({
     item: PendingLocalImage,
     makePrimary = false,
   ) {
-    if (promptId === null) return;
+    if (promptId === null || pendingRef.current.some(
+      (pending) => pending.key === item.key && pending.status === "uploading",
+    )) return;
     onPendingUpdate(item.key, {
       status: "uploading",
       progress: 0,
       error: undefined,
     });
+    pendingRef.current = pendingRef.current.map((p) =>
+      p.key === item.key ? { ...p, status: "uploading", progress: 0, error: undefined } : p,
+    );
 
+    let uploaded = false;
     try {
-      const uploaded = await uploadPromptImage(
+      await uploadPromptImage(
         promptId,
         item.file,
         { alt_text: item.altText || undefined, is_primary: makePrimary },
         (pct) => onPendingUpdate(item.key, { progress: pct }),
       );
-      onPendingRemove(item.key);
-      URL.revokeObjectURL(item.previewUrl);
-      onImagesChange([...images, uploaded].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id));
+      uploaded = true;
+      try {
+        const refreshed = await onAfterImageMutation();
+        if (Array.isArray(refreshed)) {
+          imagesRef.current = refreshed;
+          onImagesChange(refreshed);
+        }
+      } catch {
+        onNotify("Image uploaded, but refreshing editor state failed. Reload to verify.", "error");
+        return;
+      } finally {
+        onPendingRemove(item.key);
+        pendingRef.current = pendingRef.current.filter((p) => p.key !== item.key);
+        URL.revokeObjectURL(item.previewUrl);
+      }
       onNotify("Image uploaded.");
     } catch (err) {
+      if (uploaded) return;
       const msg = err instanceof Error ? err.message : "Upload failed.";
       onPendingUpdate(item.key, {
         status: "error",
         progress: null,
         error: msg,
       });
+      pendingRef.current = pendingRef.current.map((p) =>
+        p.key === item.key ? { ...p, status: "error", progress: null, error: msg } : p,
+      );
       onNotify(msg, "error");
     }
   }
@@ -209,16 +243,18 @@ export function PromptImageManager({
     setBusyId(replaceTargetId);
     setErrorBanner("");
     try {
-      const current = images.find((i) => i.id === replaceTargetId);
-      const updated = await replacePromptImage(
+      const current = imagesRef.current.find((i) => i.id === replaceTargetId);
+      await replacePromptImage(
         promptId,
         replaceTargetId,
         file,
         altDrafts[replaceTargetId] ?? current?.alt_text ?? undefined,
       );
-      onImagesChange(
-        images.map((i) => (i.id === replaceTargetId ? updated : i)),
-      );
+      const refreshed = await onAfterImageMutation();
+      if (Array.isArray(refreshed)) {
+        imagesRef.current = refreshed;
+        onImagesChange(refreshed);
+      }
       onNotify("Image replaced.");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Replace failed.", "error");
@@ -234,9 +270,11 @@ export function PromptImageManager({
     setBusyId(imageId);
     try {
       await setPrimaryPromptImage(promptId, imageId);
-      onImagesChange(
-        images.map((i) => ({ ...i, is_primary: i.id === imageId })),
-      );
+      const refreshed = await onAfterImageMutation();
+      if (Array.isArray(refreshed)) {
+        imagesRef.current = refreshed;
+        onImagesChange(refreshed);
+      }
       onNotify("Primary image updated.");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Failed to set primary.", "error");
@@ -251,7 +289,11 @@ export function PromptImageManager({
     setBusyId(imageId);
     try {
       await deletePromptImage(promptId, imageId);
-      onImagesChange(images.filter((i) => i.id !== imageId));
+      const refreshed = await onAfterImageMutation();
+      if (Array.isArray(refreshed)) {
+        imagesRef.current = refreshed;
+        onImagesChange(refreshed);
+      }
       onNotify("Image deleted.");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Delete failed.", "error");
@@ -265,8 +307,12 @@ export function PromptImageManager({
     const alt = altDrafts[imageId] ?? "";
     setBusyId(imageId);
     try {
-      const updated = await updatePromptImageAlt(promptId, imageId, alt);
-      onImagesChange(images.map((i) => (i.id === imageId ? updated : i)));
+      await updatePromptImageAlt(promptId, imageId, alt);
+      const refreshed = await onAfterImageMutation();
+      if (Array.isArray(refreshed)) {
+        imagesRef.current = refreshed;
+        onImagesChange(refreshed);
+      }
       onNotify("Alt text saved.");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Could not save alt text.", "error");
@@ -277,16 +323,18 @@ export function PromptImageManager({
 
   async function applyReorder(nextOrder: AdminPromptImage[]) {
     if (!promptId || locked) return;
-    const previous = images;
-    onImagesChange(
-      nextOrder.map((img, idx) => ({ ...img, sort_order: idx + 1 })),
-    );
+    const previous = imagesRef.current;
+    onImagesChange(nextOrder.map((img, idx) => ({ ...img, sort_order: idx + 1 })));
     try {
-      const updated = await reorderPromptImages(
+      await reorderPromptImages(
         promptId,
         nextOrder.map((i) => i.id),
       );
-      onImagesChange(updated);
+      const refreshed = await onAfterImageMutation();
+      if (Array.isArray(refreshed)) {
+        imagesRef.current = refreshed;
+        onImagesChange(refreshed);
+      }
       onNotify("Image order saved.");
     } catch (e) {
       onImagesChange(previous);
@@ -295,8 +343,9 @@ export function PromptImageManager({
   }
 
   function moveByIndex(from: number, to: number) {
-    if (to < 0 || to >= images.length || from === to) return;
-    const next = [...images];
+    const current = imagesRef.current;
+    if (to < 0 || to >= current.length || from === to) return;
+    const next = [...current];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     void applyReorder(next);

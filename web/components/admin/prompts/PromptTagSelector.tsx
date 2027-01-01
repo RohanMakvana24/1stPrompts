@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ExternalLink, Search, X } from "lucide-react";
+import { Check, ExternalLink, RefreshCw, Search, X } from "lucide-react";
 import type { AdminTag } from "@/lib/taxonomy";
 
 export function PromptTagSelector({
@@ -13,6 +13,7 @@ export function PromptTagSelector({
   disabled,
   canManageTags,
   fieldError,
+  onRetry,
   onChange,
 }: {
   tags: AdminTag[];
@@ -22,6 +23,7 @@ export function PromptTagSelector({
   disabled: boolean;
   canManageTags: boolean;
   fieldError?: string;
+  onRetry: () => void;
   onChange: (ids: number[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -151,7 +153,16 @@ export function PromptTagSelector({
 
       {error && (
         <p className="pe-error" role="alert">
-          {error}
+          <span>{error}</span>{" "}
+          <button
+            type="button"
+            className="pe-inline-link inline-flex items-center gap-1"
+            disabled={loading}
+            onClick={onRetry}
+          >
+            <RefreshCw size={12} aria-hidden="true" />
+            Retry
+          </button>
         </p>
       )}
       {fieldError && (

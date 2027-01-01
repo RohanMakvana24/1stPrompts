@@ -1,6 +1,5 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
 import {
   AI_MODEL_OPTIONS,
   ASPECT_RATIO_OPTIONS,
@@ -216,7 +215,7 @@ export function PromptAISettings({
             }}
           >
             <strong>Customizable Prompt</strong>
-            <small>Dynamic user inputs (builder in Phase 5)</small>
+            <small>Dynamic user inputs</small>
           </button>
         </div>
 
@@ -230,19 +229,6 @@ export function PromptAISettings({
           <span>Allow customization</span>
         </label>
 
-        {form.prompt_type === "customizable" && (
-          <div className="pe-callout" role="note">
-            <AlertCircle size={16} aria-hidden="true" />
-            <div>
-              <strong>Dynamic form fields will be configured in Phase 5</strong>
-              <p>
-                You can save this customizable prompt as a draft now. Publishing
-                remains blocked by the backend until its required customization
-                schema is configured.
-              </p>
-            </div>
-          </div>
-        )}
       </div>
     </section>
   );

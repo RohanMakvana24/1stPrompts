@@ -58,6 +58,12 @@ class PromptVersion extends Model
         return $this->belongsTo(Prompt::class);
     }
 
+    public function publicCover(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(PromptImage::class, 'prompt_version_id')
+            ->where('visibility', 'published')->where('is_primary', true);
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

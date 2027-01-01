@@ -100,6 +100,11 @@ export interface Category {
  * Supabase-compatible `public.prompts` row schema (joined with categories).
  */
 export interface Prompt {
+  tag_slugs?: string[];
+  version?: number;
+  customizable?: boolean;
+  negative_prompt?: string | null;
+  fields?: import("./admin-prompts").CustomizationField[];
   id: string;
   title: string;
   slug: string;

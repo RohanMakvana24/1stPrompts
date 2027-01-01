@@ -58,6 +58,21 @@ class Tag extends Model
     /**
      * Prompt references that use this tag (Phase 4 compatibility mapping).
      */
+    public function catalogPrompts(): BelongsToMany
+    {
+        return config('catalog.use_managed_prompts') ? $this->prompts() : $this->promptRefs();
+    }
+
+    public function publicCatalogPrompts(): BelongsToMany
+    {
+        $relation = $this->catalogPrompts();
+        if (config('catalog.use_managed_prompts')) {
+            $relation->where('prompts.status', 'published')->where('prompts.published_at', '<=', now());
+        }
+
+        return $relation;
+    }
+
     public function promptRefs(): BelongsToMany
     {
         return $this->belongsToMany(CatalogPromptRef::class, 'catalog_prompt_tags')->withTimestamps();

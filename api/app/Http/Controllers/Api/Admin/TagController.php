@@ -37,7 +37,7 @@ class TagController extends Controller
         $filters = $request->validated();
         $query = Tag::query()
             ->with('creator:id,name')
-            ->withCount('promptRefs as usage_count');
+            ->withCount('catalogPrompts as usage_count');
 
         $trashed = $filters['trashed'] ?? 'except';
 
@@ -63,9 +63,9 @@ class TagController extends Controller
         }
 
         if (($filters['usage'] ?? null) === 'used') {
-            $query->whereHas('promptRefs');
+            $query->whereHas('catalogPrompts');
         } elseif (($filters['usage'] ?? null) === 'unused') {
-            $query->whereDoesntHave('promptRefs');
+            $query->whereDoesntHave('catalogPrompts');
         }
 
         $sort = $filters['sort'] ?? 'sort_order';
@@ -89,7 +89,7 @@ class TagController extends Controller
     {
         $this->authorize('view', $tag);
 
-        $tag->load('creator:id,name')->loadCount('promptRefs as usage_count');
+        $tag->load('creator:id,name')->loadCount('catalogPrompts as usage_count');
 
         return response()->json([
             'success' => true,
@@ -132,7 +132,7 @@ class TagController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Tag created successfully.',
-            'data' => new AdminTagResource($tag->loadCount('promptRefs as usage_count')),
+            'data' => new AdminTagResource($tag->loadCount('catalogPrompts as usage_count')),
         ], 201);
     }
 
@@ -141,7 +141,7 @@ class TagController extends Controller
         $this->authorize('update', $tag);
 
         $data = $request->validated();
-        if (isset($data['slug']) && $data['slug'] !== $tag->slug && $tag->promptRefs()->exists()) {
+        if (isset($data['slug']) && $data['slug'] !== $tag->slug && $tag->catalogPrompts()->exists()) {
             throw ValidationException::withMessages(['slug' => 'Existing public URLs cannot be changed.']);
         }
 
@@ -187,7 +187,7 @@ class TagController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Tag updated successfully.',
-            'data' => new AdminTagResource($tag->fresh()->load('creator:id,name')->loadCount('promptRefs as usage_count')),
+            'data' => new AdminTagResource($tag->fresh()->load('creator:id,name')->loadCount('catalogPrompts as usage_count')),
         ]);
     }
 
@@ -195,7 +195,7 @@ class TagController extends Controller
     {
         $this->authorize('delete', $tag);
 
-        $usage = $tag->promptRefs()->count() + $tag->prompts()->withTrashed()->count();
+        $usage = $tag->prompts()->withTrashed()->count() + (config('catalog.use_managed_prompts') ? 0 : $tag->promptRefs()->count());
 
         if ($usage > 0) {
             throw ValidationException::withMessages([
@@ -465,7 +465,7 @@ class TagController extends Controller
         return [
             'total' => (clone $base)->count(),
             'active' => (clone $base)->active()->count(),
-            'used' => (clone $base)->whereHas('promptRefs')->count(),
+            'used' => (clone $base)->whereHas('catalogPrompts')->count(),
         ];
     }
 

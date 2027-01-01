@@ -11,6 +11,7 @@ use App\Models\Prompt;
 use App\Models\PromptVersion;
 use App\Models\Tag;
 use App\Models\User;
+use App\Support\PromptCustomization;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -35,6 +36,7 @@ class PromptService
     public function create(array $data, User $actor): Prompt
     {
         $this->assertAllowedPrivilegedFieldsOnCreate($data, $actor);
+        PromptCustomization::validate($data['customization_schema'] ?? null);
 
         $tagIds = $this->normalizeTagIds($data['tag_ids'] ?? []);
         $explicitSlug = isset($data['slug']) && trim((string) $data['slug']) !== '';
@@ -75,7 +77,7 @@ class PromptService
                     'version_number' => 1,
                     'template_content' => (string) $data['template_content'],
                     'negative_prompt' => $data['negative_prompt'] ?? null,
-                    'customization_schema' => null,
+                    'customization_schema' => $data['customization_schema'] ?? null,
                     'settings' => null,
                     'change_notes' => $data['change_notes'] ?? 'Initial draft.',
                     'created_by' => $actor->id,
@@ -347,21 +349,17 @@ class PromptService
                 }
 
                 if ($effectiveType === PromptType::Customizable->value) {
-                    $schemaFields = is_array($draftVersion->customization_schema['fields'] ?? null)
-                        ? $draftVersion->customization_schema['fields']
-                        : [];
-
                     if (! $effectiveAllowCustomization) {
                         throw ValidationException::withMessages([
                             'prompt_type' => 'Customizable prompts must have allow_customization enabled before publishing.',
                         ]);
                     }
 
-                    if ($schemaFields === []) {
-                        throw ValidationException::withMessages([
-                            'customization_schema' => 'Incomplete customizable prompts cannot be published until dynamic form fields are configured (Phase 5).',
-                        ]);
-                    }
+                    PromptCustomization::validate(
+                        $draftVersion->customization_schema,
+                        $draftVersion->template_content,
+                        $draftVersion->negative_prompt,
+                    );
                 }
 
                 $this->assertCategoryPublishable($effectiveCategoryId);
@@ -1077,9 +1075,10 @@ class PromptService
         $hasContent = array_key_exists('template_content', $data);
         $hasNegative = array_key_exists('negative_prompt', $data);
         $hasNotes = array_key_exists('change_notes', $data);
+        $hasSchema = array_key_exists('customization_schema', $data);
         $hasMetadata = $pendingMetadata !== [];
 
-        if (! $hasContent && ! $hasNegative && ! $hasNotes && ! $hasMetadata) {
+        if (! $hasContent && ! $hasNegative && ! $hasNotes && ! $hasSchema && ! $hasMetadata) {
             return false;
         }
 
@@ -1102,6 +1101,11 @@ class PromptService
             ? $data['change_notes']
             : $baseVersion?->change_notes;
 
+        $nextSchema = $hasSchema ? $data['customization_schema'] : $baseVersion?->customization_schema;
+        if ($hasSchema) {
+            PromptCustomization::validate($nextSchema);
+        }
+
         $nextSettings = is_array($baseVersion?->settings) ? $baseVersion->settings : [];
         if ($hasMetadata) {
             $existingPending = is_array($nextSettings['pending_metadata'] ?? null)
@@ -1115,6 +1119,7 @@ class PromptService
             && $baseVersion !== null
             && $nextTemplate === $baseVersion->template_content
             && $nextNegative === $baseVersion->negative_prompt
+            && $nextSchema === $baseVersion->customization_schema
             && (! $hasNotes || $nextNotes === $baseVersion->change_notes)
         ) {
             return false;
@@ -1127,6 +1132,7 @@ class PromptService
             $currentDraft->update([
                 'template_content' => $nextTemplate,
                 'negative_prompt' => $nextNegative,
+                'customization_schema' => $nextSchema,
                 'change_notes' => $nextNotes,
                 'settings' => $nextSettings === [] ? null : $nextSettings,
             ]);
@@ -1143,7 +1149,7 @@ class PromptService
             'version_number' => $nextNumber,
             'template_content' => $nextTemplate,
             'negative_prompt' => $nextNegative,
-            'customization_schema' => $baseVersion?->customization_schema,
+            'customization_schema' => $nextSchema,
             'settings' => $nextSettings === [] ? null : $nextSettings,
             'change_notes' => $nextNotes ?? 'Draft revision.',
             'created_by' => $actor->id,

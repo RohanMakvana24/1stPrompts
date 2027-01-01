@@ -20,6 +20,7 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(false);
   const router = useRouter();
   const {
+    authLoading,
     signInWithGoogle,
     signInWithPassword,
     signUpWithPassword,
@@ -387,7 +388,7 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || authLoading) return;
     setErrorMsg("");
     setFieldErrors({});
 
@@ -805,7 +806,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={submitting || googleLoading}
+            disabled={authLoading || submitting || googleLoading}
             className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0038FF] text-[13.5px] font-semibold text-white transition-colors hover:bg-[#002AD1] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038FF] focus-visible:ring-offset-2 disabled:opacity-60"
           >
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}

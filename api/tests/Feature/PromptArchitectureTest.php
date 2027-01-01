@@ -270,6 +270,73 @@ class PromptArchitectureTest extends TestCase
         $this->assertNotNull($noVersion->id);
         $this->assertNotNull($draft->id);
         $this->assertNotNull($archived->id);
+
+        $this->getJson('/api/catalog/prompts')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.slug', $visible->slug);
+        foreach ([$draft, $archived, $scheduled, $hiddenByInactiveParent, $hiddenByDeletedParent, $noVersion] as $hidden) {
+            $this->getJson('/api/catalog/prompts/'.$hidden->slug)->assertNotFound();
+        }
+        $visible->update(['access_type' => 'premium']);
+        $this->getJson('/api/catalog/prompts/'.$visible->slug)->assertOk()
+            ->assertJsonPath('data.prompt_text', '');
+        $visible->delete();
+        $this->getJson('/api/catalog/prompts/'.$visible->slug)->assertNotFound();
+        $this->getJson('/api/catalog/prompts')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_customer_customization_favorites_history_and_entitlements(): void
+    {
+        $prompt = Prompt::factory()->published()->create([
+            'category_id' => $this->category(['is_active' => true])->id,
+            'published_at' => now()->subHour(), 'access_type' => 'free',
+            'prompt_type' => 'customizable', 'allow_customization' => true,
+        ]);
+        $v = PromptVersion::factory()->create([
+            'prompt_id' => $prompt->id, 'version_number' => 1,
+            'template_content' => 'Greeting for {{salon_name}}', 'negative_prompt' => 'Avoid covering {{salon_name}}.',
+            'customization_schema' => ['fields' => [
+                ['key' => 'salon_name', 'type' => 'text', 'label' => 'Salon', 'required' => true],
+            ]],
+        ]);
+        $prompt->update(['published_version_id' => $v->id]);
+        $detail = '/api/catalog/prompts/'.$prompt->slug;
+        $copy = '/api/catalog/copies/'.$prompt->id;
+        $favorite = '/api/catalog/favorites/'.$prompt->id;
+        $payload = ['version' => $v->id, 'values' => ['salon_name' => 'Saffron Salon']];
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.fields.0.key', 'salon_name');
+        $this->postJson($copy, $payload)->assertUnauthorized();
+        $user = User::factory()->create(['is_active' => true, 'plan' => 'free']);
+        $this->actingAs($user);
+        $this->putJson($favorite)->assertNoContent();
+        $this->putJson($favorite)->assertNoContent();
+        $this->getJson('/api/catalog/activity')->assertJsonCount(1, 'favorites');
+        $this->postJson($copy, ['version' => $v->id])->assertUnprocessable();
+        $this->postJson($copy, ['version' => $v->id + 1])->assertConflict();
+        $this->postJson($copy, $payload)->assertOk()->assertJsonPath('text', "Greeting for Saffron Salon\n\nNegative prompt\nAvoid covering Saffron Salon.");
+        $entry = $this->getJson('/api/catalog/activity')->assertJsonCount(1, 'history')->json('history.0.id');
+        $this->postJson($copy, ['version' => $v->id, 'history_id' => $entry])->assertOk()
+            ->assertJsonPath('text', "Greeting for Saffron Salon\n\nNegative prompt\nAvoid covering Saffron Salon.")->assertJsonPath('remaining', 0);
+        $this->postJson($copy, $payload)->assertStatus(429);
+        $prompt->update(['access_type' => 'premium']);
+        $this->getJson($detail)->assertJsonPath('data.prompt_text', '');
+        $this->postJson($copy, $payload)->assertForbidden();
+        $this->getJson('/api/catalog/activity')->assertJsonCount(0, 'history');
+        $other = User::factory()->create(['plan' => 'pro', 'is_active' => true]);
+        $this->actingAs($other);
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.prompt_text', 'Greeting for {{salon_name}}');
+        $this->getJson('/api/catalog/activity')->assertJsonCount(0, 'favorites')->assertJsonCount(0, 'history');
+        $this->postJson($copy, ['version' => $v->id, 'history_id' => $entry])->assertNotFound();
+        $this->postJson($copy, $payload)->assertOk()->assertJsonPath('text', "Greeting for Saffron Salon\n\nNegative prompt\nAvoid covering Saffron Salon.");
+        $next = PromptVersion::factory()->create([
+            'prompt_id' => $prompt->id, 'version_number' => 2, 'template_content' => 'Updated published artwork',
+        ]);
+        $prompt->update(['draft_version_id' => $next->id]);
+        $this->getJson($detail)->assertJsonPath('data.version', $v->id);
+        $prompt->update(['published_version_id' => $next->id, 'prompt_type' => 'standard', 'allow_customization' => false]);
+        $this->getJson($detail)->assertJsonPath('data.prompt_text', 'Updated published artwork');
+        $this->postJson($copy, ['version' => $next->id])->assertOk()->assertJsonPath('text', 'Updated published artwork');
+        $prompt->delete();
+        $this->postJson($copy, $payload)->assertNotFound();
     }
 
     public function test_premium_template_content_is_hidden_in_default_serialization(): void

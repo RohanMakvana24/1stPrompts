@@ -45,7 +45,7 @@ All tables live in PostgreSQL (`DB_CONNECTION=pgsql`) and use Laravel migrations
 
 ### `prompt_versions`
 
-Stores immutable/historical snapshots of prompt templates and future customization definitions.
+Stores versioned snapshots of prompt templates and customization definitions.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Stores immutable/historical snapshots of prompt templates and future customizati
 | `version_number` | `integer` unsigned | Unique per `prompt_id`; CHECK `>= 1` on PostgreSQL |
 | `template_content` | `text` | Hidden from default serialization |
 | `negative_prompt` | `text` nullable | Hidden from default serialization |
-| `customization_schema` | `jsonb` nullable | Hidden from default serialization; future dynamic form schema |
+| `customization_schema` | `jsonb` nullable | Ordered field definitions, hidden from default serialization |
 | `settings` | `jsonb` nullable | Hidden from default serialization; extensible generation settings |
 | `change_notes` | `text` nullable | Optional revision notes |
 | `created_by` | `bigint` nullable FK | References `users.id` (`nullOnDelete`) |
@@ -166,11 +166,13 @@ Planned transition in **Phase 4.6** (actual data migration):
 3. Switch category/tag usage count queries and delete protection from `catalog_prompt_refs` to `prompts` atomically once all 9 records are verified.
 4. Keep `catalog_prompt_refs` read-only for rollback safety until cutover is confirmed, then retire it in a dedicated cleanup migration.
 
-## 7. Future Dynamic Customization Compatibility
+## 7. Dynamic customization
 
-`prompt_versions.customization_schema` (`jsonb`) supports storing ordered field definitions (text, textarea, number, single logo upload, multiple product image uploads, color picker, dropdown, radio, checkbox, date, conditional visibility rules, required/optional flags, defaults, and variable bindings such as `{{business_name}}`, `{{business_logo}}`, `{{brand_color}}`) without restructuring `prompts` or `prompt_versions`.
+Choose **Customizable Prompt** in the admin editor. Add ordered text, image, color, date, or dropdown fields. Each field has a label, a unique key, a required toggle, and an optional default. Use the key in the main or negative prompt as `{{business_name}}`. The editor lists unmatched placeholders and can render both templates with sample inputs.
 
-Variable replacement, dynamic form rendering, user media libraries, and brand profiles are intentionally deferred to Phases 5–8.
+The API accepts an ordered `customization_schema.fields` list on prompt creation and update. Keys start with a letter or underscore and use letters, digits, and underscores. Color defaults use six-digit hex, dates use `YYYY-MM-DD`, image defaults use HTTPS URLs, and dropdown defaults must match an option. Image files chosen in the admin preview stay local, with the filename substituted in the preview.
+
+Publishing validates that all placeholders in both templates have matching fields. Changes are stored on the draft version and published together with the template. Earlier published versions retain their original schema. The customer-facing form and media upload integration follow the public catalog work.
 
 ## 8. Migration & Permission Sync Commands (For Later Execution)
 
@@ -357,7 +359,7 @@ Nested routes keep the **Prompts** navigation item active via `web/app/admin/lay
 ### Key Workflows
 - **Create + Image Upload Workflow**: On `/admin/prompts/new`, selecting images only stages local previews (`URL.createObjectURL`). Saving creates the draft prompt via `POST /api/admin/prompts`, stores the returned ID, uploads queued images via `POST /api/admin/prompts/{id}/images` with real `XMLHttpRequest` progress events (`multipart/form-data`, never setting `Content-Type` manually), refreshes prompt state, and navigates to `/admin/prompts/{id}/edit`. Failed image uploads preserve the created draft and expose per-image retry.
 - **Draft Isolation & Concurrency**: Detail responses provide `edit_token`. Every `PATCH /api/admin/prompts/{id}` sends both `edit_token` and `If-Match`. HTTP `409 STALE_RECORD` preserves local form edits, displays a conflict banner, and offers safe reload.
-- **Publishing & Scheduling**: Supports Save Draft, Publish Now, Schedule Publish (local date/time converted to ISO 8601 UTC with past-date validation), Unpublish, Archive, Return to Draft, Duplicate, Restore, and Move to Trash. Customizable prompts without a Phase 5 `customization_schema.fields` array can be saved as drafts but cannot be published.
+- **Publishing & Scheduling**: Supports Save Draft, Publish Now, Schedule Publish (local date/time converted to ISO 8601 UTC with past-date validation), Unpublish, Archive, Return to Draft, Duplicate, Restore, and Move to Trash. Customizable drafts need a valid schema with every template variable bound before publishing.
 - **Version History**: Drawer backed by `GET /versions`, `GET /versions/{version}`, and `POST /versions/{version}/restore` with inline line diff comparison and confirmation dialog.
 - **Security & Permissions**: All action controls respect the signed-in account's `prompts.*` permissions. Premium template content is hidden if the backend omits it. Unsaved form data is never written to `localStorage` or `sessionStorage`.
 

@@ -2,7 +2,7 @@
 
 Phase 1 established the Next.js website and admin UI in `web/` and the Laravel API in `api/`.
 All phases use Neon PostgreSQL (`DB_CONNECTION=pgsql`) for application data.
-Keep one login for staff and customers.
+Keep one login for staff and customers. See the [January 1 handoff](HANDOFF-2027-01-01.md) for the latest verification and next steps.
 
 ## Phase 2 — Authentication and admin panel
 
@@ -13,16 +13,15 @@ Spatie setup. See [Authentication](AUTHENTICATION.md) for the full flow.
 - [x] Phase 1 authentication: registration, mandatory email verification with
 automatic login, resend cooldown, login rules, password recovery, branded
 Laravel Blade email templates, Brevo SMTP configuration and activity logging.
-- [ ] Run the new incremental migration (`email_verification_tokens` and
-`users.welcome_email_sent_at`) against the shared Neon database after a backup.
+- [x] Verified the email verification migration on shared Neon (batch 2).
 - [ ] Provide Brevo SMTP credentials (`MAIL_USERNAME`, `MAIL_PASSWORD`,
 `MAIL_FROM_ADDRESS`) and verify real email delivery.
 - [x] Implement Phase 2 Google OAuth: customer signup/login, secure account
 linking, recent authentication, profile connected accounts, set password,
 disconnect protection, admin provider visibility/filtering, migration and
 mocked automated tests. See [Google OAuth setup](GOOGLE-OAUTH-SETUP.md).
-- [ ] Owner configures real Google credentials and completes browser testing;
-apply the new Google fields migration after a Neon backup.
+- [x] Verified the Google OAuth migration on shared Neon (batch 3).
+- [ ] Verify real Google OAuth sign-in and account linking in the browser.
 - [ ] Reconcile existing Supabase identities, favourites, copy history and subscription entitlements before live cutover.
 
 See [Authentication](AUTHENTICATION.md) and [Admin panel](ADMIN-PANEL.md).
@@ -43,20 +42,23 @@ See [Authentication](AUTHENTICATION.md) and [Admin panel](ADMIN-PANEL.md).
 - [x] Applied the Phase 4.3 additive migration (`2026_12_31_200500_add_prompt_image_storage_fields`) to Neon in batch 6.
 - [x] Phase 4.4 — Admin prompt list and grid, search, filters, pagination, previews, trash and bulk actions.
 - [ ] Phase 4.5 — [Editor QA and open fixes](PHASE-4-HANDOFF.md). Implemented UI for Admin prompt create/edit workspace (`/admin/prompts/new`, `/admin/prompts/[id]/edit`), preview image gallery & uploader with real XHR progress, live desktop/mobile card preview, publishing/scheduling controls, SEO preview, version history drawer with diff & restore, `edit_token` optimistic concurrency, and unsaved changes protection.
-- [ ] Verify unpublished prompts stay private and existing public links remain valid.
-- [ ] Phase 4.6 [implementation plan](PHASE-4-HANDOFF.md) — Migrate the 9 existing `catalog_prompt_refs` entries into `prompts` and switch usage counts / delete protection cleanly.
+- [x] Verify the public API excludes drafts, archived, scheduled and trashed prompts. The current salon detail URL passed browser verification.
+- [x] Phase 4.6 importer, legacy ID mapping and configurable taxonomy cutover implemented. See [Phase 4 handoff](PHASE-4-HANDOFF.md#phase-46--migrate-the-nine-existing-prompts).
+- [x] Imported and reconciled all nine legacy prompts and covers. The nine records were later moved to Trash at the owner's request.
+- [ ] Reconcile category and tag counts against the current catalog, then enable the managed taxonomy setting on the target deployment.
 
 ## Phase 5 — Dynamic customization builder
 
-- [ ] Let admins define ordered fields per prompt, including text, images, colours, dates and dropdowns. Support defaults, required fields and validation.
-- [ ] Bind fields to named template variables and version published templates. Reject unresolved variables.
-- [ ] Preview two different prompt forms and verify edits leave earlier saved versions intact.
+- [x] Let admins define ordered fields per prompt, including text, images, colours, dates and dropdowns. Support defaults, required fields and validation.
+- [x] Bind fields to named template variables and version published templates. Reject unresolved variables.
+- [x] Add an admin preview for different prompt forms. API regression coverage verifies that editing a draft leaves earlier published versions intact.
 
 ## Phase 6 — Website and API integration
 
-- [ ] Connect Explore, search, filters and prompt detail pages to published Laravel data. Preserve existing routes and standard Copy Prompt.
-- [ ] Render the personalization form from the selected template. Handle loading, empty and error states.
-- [ ] Verify published edits appear on the website and premium content stays protected.
+- [x] Connect Homepage, Explore, search, filters and prompt detail pages to published Laravel data. Preserve existing routes and standard Copy Prompt.
+- [x] Render customer personalization fields from the published version and preview salon text or a selected logo on the cover.
+- [x] Serve published edits through the catalog and enforce premium template access on Laravel.
+- [x] Store account favorites and copy history in Laravel. Validate personalization values and the published version when recording a copy. Free accounts have two copies per IST calendar day.
 
 ## Phase 7 — My Media and brand profile
 
@@ -73,5 +75,5 @@ See [Authentication](AUTHENTICATION.md) and [Admin panel](ADMIN-PANEL.md).
 ## Phase 9 — Subscriptions and payments
 
 - [ ] Add plan management, checkout, verified payment notifications, transactions and subscription history.
-- [ ] Enforce free limits and premium access in Laravel across standard and personalized copies.
+- [x] Enforce free limits and premium access in Laravel across standard and personalized copies (implemented in Phase 6).
 - [ ] Test renewals, cancellation, payment failures, duplicate notifications and copy retries without double charging.

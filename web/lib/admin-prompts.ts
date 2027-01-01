@@ -4,6 +4,18 @@ export type PromptStatus = "draft" | "published" | "archived";
 export type PromptAccessType = "free" | "premium";
 export type PromptType = "standard" | "customizable";
 
+export const CUSTOMIZATION_TYPES = ["text", "image", "color", "date", "dropdown"] as const;
+export type CustomizationType = (typeof CUSTOMIZATION_TYPES)[number];
+
+export interface CustomizationField {
+  key: string;
+  label: string;
+  type: CustomizationType;
+  required: boolean;
+  default?: string | null;
+  options?: string[];
+}
+
 export interface AdminPromptImage {
   id: number;
   url: string | null;
@@ -34,7 +46,7 @@ export interface AdminPromptVersion {
   creator: { id: number; name: string } | null;
   template_content?: string;
   negative_prompt?: string | null;
-  customization_schema?: Record<string, unknown> | null;
+  customization_schema?: { fields: CustomizationField[] } | null;
   settings?: Record<string, unknown> | null;
   created_at: string | null;
   updated_at: string | null;
@@ -133,6 +145,7 @@ export interface PromptFormState {
   template_content: string;
   negative_prompt: string;
   change_notes: string;
+  customization_fields: CustomizationField[];
 }
 
 export const EMPTY_PROMPT_FORM: PromptFormState = {
@@ -158,6 +171,7 @@ export const EMPTY_PROMPT_FORM: PromptFormState = {
   template_content: "",
   negative_prompt: "",
   change_notes: "",
+  customization_fields: [],
 };
 
 export const AI_MODEL_OPTIONS = [
@@ -304,6 +318,14 @@ export function promptDetailToForm(detail: AdminPromptDetail): PromptFormState {
     template_content: activeVersion?.template_content ?? "",
     negative_prompt: activeVersion?.negative_prompt ?? "",
     change_notes: activeVersion?.change_notes ?? "",
+    customization_fields: (activeVersion?.customization_schema?.fields ?? []).map((field) => ({
+      key: field.key,
+      label: field.label,
+      type: field.type,
+      required: Boolean(field.required),
+      default: field.default ?? "",
+      ...(field.type === "dropdown" ? { options: field.options ?? [] } : {}),
+    })),
   };
 }
 

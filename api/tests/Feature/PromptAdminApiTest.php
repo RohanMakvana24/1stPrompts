@@ -177,7 +177,7 @@ class PromptAdminApiTest extends TestCase
             'view_count' => 1000,
             'customization_schema' => ['fields' => []],
         ])->assertUnprocessable()
-            ->assertJsonValidationErrors(['status', 'created_by', 'view_count', 'customization_schema']);
+            ->assertJsonValidationErrors(['status', 'created_by', 'view_count', 'customization_schema.fields']);
 
         $this->postJson('/api/admin/prompts', [
             'title' => 'Bad Category',
@@ -366,7 +366,7 @@ class PromptAdminApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'draft');
 
-        // Incomplete customizable prompt cannot be published before Phase 5 schema exists.
+        // An incomplete customizable draft cannot be published.
         $customizable = $this->postJson('/api/admin/prompts', [
             'title' => 'Incomplete Customizable',
             'category_id' => $activeParent->id,
@@ -378,6 +378,57 @@ class PromptAdminApiTest extends TestCase
         $this->postJson("/api/admin/prompts/{$customizable}/publish")
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['customization_schema']);
+    }
+
+    public function test_customization_fields_are_validated_and_versioned_with_the_template(): void
+    {
+        $this->actingAs($this->actor('Super Admin'));
+        $category = $this->category();
+        $first = [
+            ['key' => 'headline', 'label' => 'Headline', 'type' => 'text', 'required' => true, 'default' => 'Summer Sale'],
+            ['key' => 'accent', 'label' => 'Accent', 'type' => 'color', 'required' => false, 'default' => '#3366cc'],
+            ['key' => 'logo', 'label' => 'Logo', 'type' => 'image', 'required' => false, 'default' => 'https://example.test/logo.png'],
+        ];
+        $second = [
+            ['key' => 'launch', 'label' => 'Launch date', 'type' => 'date', 'required' => true, 'default' => '2028-02-29'],
+            ['key' => 'format', 'label' => 'Format', 'type' => 'dropdown', 'required' => true, 'default' => 'Square', 'options' => ['Square', 'Portrait']],
+        ];
+        $create = [
+            'title' => 'Campaign artwork',
+            'category_id' => $category->id,
+            'prompt_type' => 'customizable',
+            'allow_customization' => true,
+            'template_content' => 'Artwork for {{ headline }} in {{accent}} with {{logo}}.',
+            'negative_prompt' => 'Avoid obscuring {{headline}}.',
+            'customization_schema' => ['fields' => $first],
+        ];
+        $draft = $this->postJson('/api/admin/prompts', $create)->assertCreated()
+            ->assertJsonPath('data.draft_version.customization_schema.fields', $first)
+            ->json('data');
+        $url = '/api/admin/prompts/'.$draft['id'];
+        $this->attachPreviewImage(Prompt::findOrFail($draft['id']));
+        $published = $this->postJson($url.'/publish')->assertOk()->json('data');
+
+        $this->postJson('/api/admin/prompts', array_replace($create, [
+            'title' => 'Launch artwork',
+            'template_content' => 'Launch {{launch}} in {{format}}.',
+            'negative_prompt' => null,
+            'customization_schema' => ['fields' => $second],
+        ]))->assertCreated()->assertJsonPath('data.draft_version.customization_schema.fields', $second);
+
+        $this->patchJson($url, [
+            'edit_token' => $published['edit_token'],
+            'customization_schema' => ['fields' => $second],
+        ])->assertOk()
+            ->assertJsonPath('data.draft_version.customization_schema.fields', $second)
+            ->assertJsonPath('data.published_version.customization_schema.fields', $first);
+        $this->postJson($url.'/publish')->assertUnprocessable()->assertJsonValidationErrors('template_content');
+
+        $second[1]['default'] = 'Invalid option';
+        $this->postJson('/api/admin/prompts', array_replace($create, [
+            'title' => 'Invalid options',
+            'customization_schema' => ['fields' => $second],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('customization_schema.fields.1.default');
     }
 
     public function test_editor_restrictions_and_premium_template_protection(): void

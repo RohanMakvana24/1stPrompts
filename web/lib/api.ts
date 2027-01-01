@@ -54,7 +54,7 @@ export async function apiRequest<T = unknown>(
         .split("; ")
         .find((c) => c.startsWith("XSRF-TOKEN="))
         ?.slice(11);
-    if (!token())
+    if (path === "auth/login" || !token())
       await apiRequest(new URL("/sanctum/csrf-cookie", API_URL).href);
     headers.set("X-XSRF-TOKEN", decodeURIComponent(token() ?? ""));
   }

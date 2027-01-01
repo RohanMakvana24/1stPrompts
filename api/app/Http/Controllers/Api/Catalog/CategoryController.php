@@ -28,8 +28,8 @@ class CategoryController extends Controller
                 ->active()
                 ->ordered()
                 ->with('parent:id,name,slug')
-                ->withCount('promptRefs as prompt_count')
-                ->with(['promptRefs:id,slug,category_id', 'promptRefs.tags' => fn ($tags) => $tags->active()->select('tags.id', 'tags.slug')]);
+                ->withCount('publicCatalogPrompts as prompt_count')
+                ->with(['publicCatalogPrompts:id,slug,category_id', 'publicCatalogPrompts.tags' => fn ($tags) => $tags->active()->select('tags.id', 'tags.slug')]);
 
             if ($search !== '') {
                 $like = '%'.addcslashes($search, '%_\\').'%';
@@ -59,7 +59,7 @@ class CategoryController extends Controller
                 ->active()
                 ->ordered()
                 ->with('parent:id,name,slug')
-                ->withCount('promptRefs as prompt_count')
+                ->withCount('publicCatalogPrompts as prompt_count')
                 ->get();
 
             return Category::toTree(Category::filterVisible($loaded));
@@ -79,7 +79,7 @@ class CategoryController extends Controller
                 ->featured()
                 ->ordered()
                 ->with('parent:id,name,slug')
-                ->withCount('promptRefs as prompt_count')
+                ->withCount('publicCatalogPrompts as prompt_count')
                 ->get();
 
             return Category::filterVisible($loaded);
@@ -97,7 +97,7 @@ class CategoryController extends Controller
             ->active()
             ->where('slug', $slug)
             ->with('parent:id,name,slug')
-            ->withCount('promptRefs as prompt_count')
+            ->withCount('publicCatalogPrompts as prompt_count')
             ->first();
 
         if (! $category instanceof Category) {
@@ -120,7 +120,7 @@ class CategoryController extends Controller
             ->active()
             ->where('parent_id', $category->id)
             ->ordered()
-            ->withCount('promptRefs as prompt_count')
+            ->withCount('publicCatalogPrompts as prompt_count')
             ->get();
 
         return response()->json([

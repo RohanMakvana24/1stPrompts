@@ -4,6 +4,13 @@ The [editor](PROMPT-MANAGEMENT.md#92-phase-45--admin-prompt-editor-ui) is implem
 
 ## Phase 4.5 review
 
+### Current verification
+
+- The five backend regression tests passed with 97 assertions on disposable SQLite.
+- Browser QA loaded 64 category options and 72 tags across multiple pages. A clean run of the visibility suite passed all 19 checks, including rollback and preservation of pending files.
+- The partial upload browser run retained the draft and the failed file. It later showed a duplicate image and different gallery IDs after publication. The editor now blocks publication while failed files remain and guards against duplicate retry clicks. Repeat the full gallery and retry flow with fresh fixtures before sign-off.
+- The QA login returned an intermittent 419. The login form now waits for session initialization and requests a fresh CSRF cookie before submitting. Verify first-attempt login on a fresh browser session.
+
 Run these checks with a test admin, disposable PostgreSQL and separate media storage. The review used an isolated database. No customer or shared Neon records were changed.
 
 ### 1. Category and tag selectors fail to load — confirmed, blocking
@@ -40,7 +47,28 @@ Production build and targeted ESLint passed. The create page had no horizontal o
 
 ## Phase 4.6 — migrate the nine existing prompts
 
-The goal is one editable Laravel record per legacy prompt while preserving links, ownership rules and existing references. Complete the editor fixes first. The following importer and options are proposed and do not exist yet.
+The importer and nullable mapping migration are implemented. Applying the import and verifying the published catalog are separate rollout steps. Editor QA can continue independently.
+
+From the repo root, export a private manifest to a new file. From `api/`, run the read-only preflight.
+
+```text
+node web/scripts/export-legacy-prompts.mjs /private/path/legacy-prompts.json
+php artisan catalog:import-prompts /private/path/legacy-prompts.json
+```
+
+Before applying, back up the target database and both configured media disks. Run the following from `api/` on the designated media host. Use an existing authorized admin.
+
+```text
+php artisan migrate
+php artisan catalog:import-prompts /private/path/legacy-prompts.json --apply --actor=admin@example.test
+php artisan catalog:import-prompts /private/path/legacy-prompts.json
+```
+
+The final preflight should report nine `unchanged` rows. The importer resolves stable legacy IDs through `catalog_prompt_refs.prompt_id`, checks original slugs and taxonomy, and preserves mapped prompts and later admin edits on repeat runs. Legacy overlay and frame metadata are stored in the published version settings. The original legacy IDs and slugs remain available for saved items and history. Existing references are retained.
+
+Leave `CATALOG_USE_MANAGED_PROMPTS` disabled until the Phase 6 public listing/detail cutover is ready. Enabling it switches taxonomy counts, tag membership and deletion checks to the managed prompts. Coordinate the public frontend and verify all nine URLs and premium protection before enabling it. Disable the flag to return taxonomy reads to legacy references.
+
+### Rollout and reconciliation checklist
 
 1. **Inventory and preflight.** Compare `web/lib/data.ts` records `prm-001` through `prm-009` against `api/database/imports/taxonomy.json`, `catalog_prompt_refs`, `catalog_prompt_tags` and existing prompts. Resolve by stable legacy ID and exact slug. Check duplicate or occupied slugs, category and tag availability, links from saves/history, missing files and unmapped fields. Report conflicts before writing.
 2. **Build a private manifest.** Export the nine records from TypeScript into an input outside public directories. Keep template text out of logs and public API metadata. Map title, slug, description, style, ratio, language if available, premium access, trending flag, timestamps and initial copy counts. Map `prompt_text` to version content. Preserve overlay and frame settings for existing cards. Use existing category IDs and tag links. Preserve missing-value decisions in the report.

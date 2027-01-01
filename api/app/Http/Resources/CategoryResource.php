@@ -29,7 +29,8 @@ class CategoryResource extends JsonResource
             'is_featured' => (bool) $category->is_featured,
             'sort_order' => (int) $category->sort_order,
             'prompt_count' => isset($category->prompt_count) ? (int) $category->prompt_count : 0,
-            'prompt_tags' => $this->whenLoaded('promptRefs', fn () => $category->promptRefs->mapWithKeys(fn ($ref) => [$ref->slug => $ref->tags->pluck('slug')])),
+            'prompt_tags' => $this->whenLoaded('publicCatalogPrompts', fn () => $category->publicCatalogPrompts
+                ->mapWithKeys(fn ($prompt) => [$prompt->slug => $prompt->tags->pluck('slug')])),
             'parent' => $parent instanceof Category
                 ? [
                     'id' => (int) $parent->id,

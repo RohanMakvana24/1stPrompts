@@ -11,7 +11,9 @@ use App\Http\Controllers\Api\Admin\RoleController;
 use App\Http\Controllers\Api\Admin\TagController as AdminTagController;
 use App\Http\Controllers\Api\Auth\AuthController;
 use App\Http\Controllers\Api\Auth\GoogleAuthController;
+use App\Http\Controllers\Api\Catalog\CatalogActivityController;
 use App\Http\Controllers\Api\Catalog\CategoryController as PublicCategoryController;
+use App\Http\Controllers\Api\Catalog\PromptController as PublicPromptController;
 use App\Http\Controllers\Api\Catalog\PromptImageController;
 use App\Http\Controllers\Api\Catalog\TagController as PublicTagController;
 use App\Http\Controllers\Api\HealthController;
@@ -24,6 +26,8 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
+Route::get('/catalog/prompts', [PublicPromptController::class, 'index']);
+Route::get('/catalog/prompts/{slug}', [PublicPromptController::class, 'show']);
 Route::get('/health', HealthController::class);
 Route::get('/catalog/images/{image}/{variant}', PromptImageController::class)
     ->whereIn('variant', ['preview', 'thumbnail'])
@@ -70,6 +74,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Verified email is enforced on the backend for protected customer data.
     Route::middleware('verified')->group(function () {
+        Route::get('/catalog/activity', [CatalogActivityController::class, 'index']);
+        Route::match(['put', 'delete'], '/catalog/favorites/{id}', [CatalogActivityController::class, 'favorite'])->whereNumber('id');
+        Route::post('/catalog/copies/{id}', [CatalogActivityController::class, 'copy'])->whereNumber('id');
         Route::get('/profile', [ProfileController::class, 'show']);
         Route::match(['put', 'patch'], '/profile', [ProfileController::class, 'update']);
         Route::put('/profile/password', [ProfileController::class, 'password']);

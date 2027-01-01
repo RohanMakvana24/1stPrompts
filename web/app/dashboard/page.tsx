@@ -25,7 +25,7 @@ function DashboardContent() {
   const initialTab = (searchParams.get('tab') as DashboardTab) || 'overview';
 
   const {
-    isSupabaseReady,
+    serverManagedPlans,
     isLoadingData,
     authLoading,
     prompts,
@@ -37,7 +37,6 @@ function DashboardContent() {
     user,
     copiedId,
     copyPrompt,
-    copyRawText,
     toggleFavorite,
     upgradeToPro,
     downgradeToFree,
@@ -66,54 +65,9 @@ function DashboardContent() {
     [prompts, favorites]
   );
 
-  const handleRecopy = (entry: {
-    promptId: string;
-    promptSlug: string;
-    promptTitle: string;
-    category: string;
-    aspectRatio: '1:1' | '4:5' | '16:9' | '9:16';
-    promptText: string;
-    source: 'library';
-  }) => {
-    if (entry.source === 'library' && entry.promptId) {
-      const matched = prompts.find((p) => p.id === entry.promptId);
-      if (matched) {
-        void copyPrompt(matched);
-        return;
-      }
-      if (isSupabaseReady) {
-        void copyPrompt({
-          id: entry.promptId,
-          slug: entry.promptSlug,
-          title: entry.promptTitle,
-          category: entry.category,
-          category_slug: 'general',
-          style: 'Minimalist',
-          aspect_ratio: entry.aspectRatio,
-          is_premium: false,
-          is_trending: false,
-          copy_count: 0,
-          image_url: '',
-          prompt_text: entry.promptText,
-          frame_bg: '#F4F4F5',
-          overlay_variant: 'custom-photo',
-          overlay_eyebrow: '',
-          overlay_headline: entry.promptTitle,
-          overlay_subline: '',
-          overlay_cta: '',
-          created_at: new Date().toISOString(),
-        });
-        return;
-      }
-    }
-    copyRawText(entry.promptText, entry.promptTitle, {
-      promptId: entry.promptId,
-      promptSlug: entry.promptSlug,
-      promptTitle: entry.promptTitle,
-      category: entry.category,
-      aspectRatio: entry.aspectRatio,
-      source: entry.source,
-    });
+  const handleRecopy = (entry: (typeof copyHistory)[number]) => {
+    const prompt = prompts.find((row) => row.id === entry.promptId);
+    if (prompt) void copyPrompt(prompt, undefined, entry.id);
   };
 
   const navItems: Array<{
@@ -138,7 +92,7 @@ function DashboardContent() {
     setTimeout(() => setSavedNotice(false), 1800);
   };
 
-  if (isSupabaseReady && !authLoading && !user.isSignedIn) {
+  if (serverManagedPlans && !authLoading && !user.isSignedIn) {
     return (
       <main className="mx-auto flex max-w-md flex-col items-center px-4 py-20 text-center">
         <div className="w-full rounded-2xl border border-[#E4E4E7] bg-white p-8">
@@ -457,7 +411,7 @@ function DashboardContent() {
                 )}
               </div>
 
-              {user.plan === 'free' && !isSupabaseReady && (
+              {user.plan === 'free' && !serverManagedPlans && (
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] px-4 py-3 text-[13px]">
                   <span className="text-[#52525B]">
                     Preview mode: restore your 2 daily free copies anytime.
@@ -503,13 +457,13 @@ function DashboardContent() {
                   <input
                     type="email"
                     value={email}
-                    disabled={isSupabaseReady}
+                    disabled={serverManagedPlans}
                     onChange={(e) => setEmailDraft(e.target.value)}
                     className="mt-1 h-10 w-full rounded-lg border border-[#E4E4E7] bg-white px-3 text-[13.5px] disabled:bg-[#F4F4F5] disabled:text-[#71717A] focus:border-[#0038FF] focus:outline-none focus:ring-2 focus:ring-[#0038FF]/15"
                   />
                 </label>
 
-                {!isSupabaseReady && (
+                {!serverManagedPlans && (
                   <label className="block">
                     <span className="block text-[12px] font-semibold text-[#09090B]">
                       Business Name

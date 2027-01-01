@@ -101,12 +101,7 @@ export function PromptPublishingPanel({
           : "Draft";
 
   const isCustomizable = form.prompt_type === "customizable";
-  const hasSchema = Boolean(
-    Array.isArray(prompt?.draft_version?.customization_schema?.fields) &&
-      (prompt?.draft_version?.customization_schema?.fields as unknown[]).length >
-        0,
-  );
-  const publishBlockedBySchema = isCustomizable && !hasSchema;
+  const publishBlockedBySchema = isCustomizable && form.customization_fields.length === 0;
 
   function submitSchedule() {
     setScheduleError("");
@@ -168,7 +163,7 @@ export function PromptPublishingPanel({
               disabled={busy || publishBlockedBySchema}
               title={
                 publishBlockedBySchema
-                  ? "Customizable prompts require a Phase 5 dynamic schema before publishing."
+                  ? "Add customization fields before publishing."
                   : undefined
               }
               onClick={onPublish}

@@ -15,10 +15,10 @@ import {
   Lock,
 } from 'lucide-react';
 import { formatCopyCount } from '@/lib/data';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { mapPromptRow } from '@/lib/supabase-data';
+import { api, ApiError } from '@/lib/api';
 import type { Prompt } from '@/lib/types';
 import { useApp } from '@/components/AppProvider';
+import { PersonalizePrompt } from "@/components/PersonalizePrompt";
 import PromptPreviewFrame from '@/components/PromptPreviewFrame';
 import PromptCard from '@/components/PromptCard';
 
@@ -113,61 +113,33 @@ export default function PromptDetailPage() {
   const slug = params?.slug;
 
   const {
-    categories,
-    isLoadingData,
+
     prompts,
+    account,
     favorites,
     copiedId,
     copyPrompt,
     toggleFavorite,
   } = useApp();
 
-  const [remotePrompt, setRemotePrompt] = useState<Prompt | null>(null);
-  const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && slug));
-
-  const localMatch = useMemo(
-    () => prompts.find((item) => item.slug === slug) ?? null,
-    [prompts, slug]
-  );
-
+  const viewer = `${account?.id ?? 'guest'}:${account?.plan ?? 'free'}`;
+  const [result, setResult] = useState<{ viewer: string; slug: string; prompt: Prompt | null; failed?: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !slug) {
-      return;
-    }
-    let active = true;
-    queueMicrotask(() => {
-      if (active) setLoading(true);
-    });
-    supabase
-      .from('prompts')
-      .select('*, categories(id, name, slug)')
-      .eq('slug', slug)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!active) return;
-        if (data) {
-          setRemotePrompt(
-            mapPromptRow(data as unknown as Record<string, unknown>)
-          );
-        }
-        setLoading(false);
-      });
+    if (!slug) return;
+    const controller = new AbortController();
+    const refresh = () => setAttempt((value) => value + 1);
+    window.addEventListener('focus', refresh);
+    api.get<{ data: Prompt }>(`catalog/prompts/${encodeURIComponent(slug)}`, { signal: controller.signal, cache: 'no-store' })
+      .then(({ data }) => { if (!controller.signal.aborted) setResult({ viewer, slug, prompt: data }); })
+      .catch((error) => { if (!controller.signal.aborted) setResult({ viewer, slug, prompt: null, failed: !(error instanceof ApiError && error.status === 404) }); });
     return () => {
-      active = false;
+      controller.abort();
+      window.removeEventListener('focus', refresh);
     };
-  }, [slug]);
-
-  const remoteCategory = categories.find(
-    (c) => c.slug === remotePrompt?.category_slug
-  );
-  const prompt = useMemo(
-    () =>
-      localMatch ||
-      (remotePrompt && remoteCategory
-        ? { ...remotePrompt, category: remoteCategory.name }
-        : null),
-    [localMatch, remotePrompt, remoteCategory]
-  );
+  }, [slug, attempt, viewer]);
+  const prompt = result?.viewer === viewer && result.slug === slug ? result?.prompt : null;
+  const loading = result?.viewer !== viewer || result.slug !== slug;
 
   const relatedPrompts = useMemo(() => {
     if (!prompt) return [];
@@ -186,7 +158,8 @@ export default function PromptDetailPage() {
     [prompt]
   );
 
-  if ((loading || isLoadingData) && !prompt) {
+  if (result?.viewer === viewer && result.slug === slug && result.failed) return <main className="p-10">Could not load this prompt. <button onClick={() => setAttempt((value) => value + 1)}>Retry</button></main>;
+  if (loading && !prompt) {
     return (
       <main className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -296,10 +269,11 @@ export default function PromptDetailPage() {
               <Sparkles className="size-5 text-blue-600" /> AI Prompt
             </h2>
             <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words pr-2 text-[15px] leading-6 text-zinc-700">
-              {prompt.prompt_text}
+              {prompt.customizable ? "Choose your inputs to personalize the published template." : prompt.prompt_text || "Available with a Pro account."}
             </p>
+            {prompt.customizable && <PersonalizePrompt key={`${prompt.id}-${prompt.version}-${account?.id ?? "guest"}`} prompt={prompt} />}
             <div className="mt-5 flex gap-2">
-              <button
+              {!prompt.customizable && <button
                 type="button"
                 onClick={() => {
                   void copyPrompt(prompt);
@@ -321,7 +295,7 @@ export default function PromptDetailPage() {
                     <span>Copy Prompt</span>
                   </>
                 )}
-              </button>
+              </button>}
 
               <button
                 type="button"

@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Prompt;
+use App\Services\PromptImageService;
 use Illuminate\Http\Request;
 
 /**
@@ -25,16 +26,21 @@ class AdminPromptResource extends AdminPromptListResource
      */
     public function toArray(Request $request): array
     {
+        /** @var Prompt $prompt */
         $prompt = $this->resource;
+        // Only expose the effective editable image set (draft if present,
+        // otherwise currently published), never a mix of historical sets.
+        $effectiveImages = app(PromptImageService::class)->effectiveImages($prompt);
+        $prompt->setRelation('images', $effectiveImages);
+        $primary = $effectiveImages->first(fn ($image) => (bool) $image->is_primary);
+        $prompt->setRelation('primaryImage', $primary);
 
         return array_merge(parent::toArray($request), [
             'edit_token' => $prompt->editToken(),
             'description' => $prompt->description,
             'seo_title' => $prompt->seo_title,
             'seo_description' => $prompt->seo_description,
-            'images' => $prompt->relationLoaded('images')
-                ? PromptImageResource::collection($prompt->images)->toArray($request)
-                : [],
+            'images' => PromptImageResource::collection($effectiveImages)->toArray($request),
             'published_version' => $prompt->relationLoaded('publishedVersion') && $prompt->publishedVersion
                 ? (new PromptVersionResource(
                     $prompt->publishedVersion,

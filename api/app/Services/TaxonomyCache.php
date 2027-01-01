@@ -29,6 +29,10 @@ class TaxonomyCache
      */
     public function remember(string $key, callable $callback): mixed
     {
+        if (config('catalog.use_managed_prompts')) {
+            $key .= '.managed';
+        }
+
         return Cache::remember($key, (int) config('catalog.cache_ttl_seconds', 300), $callback);
     }
 
@@ -36,6 +40,7 @@ class TaxonomyCache
     {
         foreach (self::KEYS as $key) {
             Cache::forget($key);
+            Cache::forget($key.'.managed');
         }
     }
 }

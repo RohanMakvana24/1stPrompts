@@ -15,7 +15,7 @@ import {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const {
-    isSupabaseReady,
+    serverManagedPlans,
     prompts,
     favorites,
     user,
@@ -236,7 +236,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         open={pricingModalOpen}
         onClose={() => setPricingModalOpen(false)}
         outOfCopies={outOfCopiesReason}
-        isSupabaseReady={isSupabaseReady}
+        serverManagedPlans={serverManagedPlans}
         onUpgradePro={() => {
           void upgradeToPro();
         }}

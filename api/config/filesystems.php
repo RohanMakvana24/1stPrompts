@@ -47,6 +47,25 @@ return [
             'report' => false,
         ],
 
+        // Disposable media disks for isolated QA runs. Unused unless explicitly
+        // selected with PROMPT_IMAGE_DISK / PROMPT_PRIVATE_IMAGE_DISK.
+        'testing_public' => [
+            'driver' => 'local',
+            'root' => env('PROMPT_TEST_PUBLIC_ROOT', storage_path('app/public')),
+            'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/test-storage',
+            'visibility' => 'public',
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'testing_private' => [
+            'driver' => 'local',
+            'root' => env('PROMPT_TEST_PRIVATE_ROOT', storage_path('app/private')),
+            'serve' => false,
+            'throw' => false,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

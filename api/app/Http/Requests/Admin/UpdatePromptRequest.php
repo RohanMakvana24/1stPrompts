@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Enums\PromptAccessType;
 use App\Enums\PromptType;
+use App\Support\PromptCustomization;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -48,7 +49,7 @@ class UpdatePromptRequest extends FormRequest
             'change_notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'edit_token' => ['sometimes', 'string', 'size:64'],
             'expected_updated_at' => ['sometimes', 'nullable', 'date'],
-            // Explicitly disallow lifecycle, ownership, engagement, and schema injection.
+            // Explicitly disallow lifecycle, ownership, and engagement writes.
             'status' => ['prohibited'],
             'published_at' => ['prohibited'],
             'published_version_id' => ['prohibited'],
@@ -58,7 +59,7 @@ class UpdatePromptRequest extends FormRequest
             'view_count' => ['prohibited'],
             'copy_count' => ['prohibited'],
             'favorite_count' => ['prohibited'],
-            'customization_schema' => ['prohibited'],
+            ...PromptCustomization::rules(),
         ];
     }
 }

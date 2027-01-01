@@ -171,14 +171,14 @@ export function PricingModal({
   open,
   onClose,
   outOfCopies,
-  isSupabaseReady = false,
+  serverManagedPlans = false,
   onUpgradePro,
   onResetDemoCopies,
 }: {
   open: boolean;
   onClose: () => void;
   outOfCopies: boolean;
-  isSupabaseReady?: boolean;
+  serverManagedPlans?: boolean;
   onUpgradePro: () => void;
   onResetDemoCopies: () => void;
 }) {
@@ -234,7 +234,7 @@ export function PricingModal({
                 <span>Product photo upload guide</span>
               </li>
             </ul>
-            {isSupabaseReady ? (
+            {serverManagedPlans ? (
               <button
                 type="button"
                 onClick={onClose}
