@@ -5,12 +5,10 @@ namespace App\Http\Controllers\Api\Catalog;
 use App\Http\Controllers\Controller;
 use App\Models\Prompt;
 use App\Models\User;
+use App\Services\PersonalizationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class CatalogActivityController extends Controller
 {
@@ -35,7 +33,7 @@ class CatalogActivityController extends Controller
             'favorites' => DB::table('catalog_favorites')->where('user_id', $user->id)
                 ->whereIn('prompt_id', $visible)->pluck('prompt_id')->map(fn ($id) => (string) $id),
             'total' => (clone $copies)->count(),
-            'remaining' => max(0, 2 - $this->today($user->id)),
+            'remaining' => $this->remaining($user->id),
             'history' => $copies->orderByDesc('c.id')->limit(40)->get(['c.id', 'c.prompt_id', 'c.created_at', 'c.rendered_text', 'p.title', 'p.slug', 'p.aspect_ratio', 'cat.name'])
                 ->map(fn ($row) => [
                     'id' => (string) $row->id, 'promptId' => (string) $row->prompt_id,
@@ -59,61 +57,77 @@ class CatalogActivityController extends Controller
         return response()->noContent();
     }
 
-    public function copy(Request $request, int $id)
+    private function remaining(int $userId): ?int
     {
-        $input = $request->validate(['version' => 'required|integer', 'history_id' => 'nullable|integer', 'values' => 'sometimes|array|max:30', 'values.*' => 'nullable|string|max:2048']);
+        if (config('app.env') === 'local' && config('app.unlimited_local_copies')) {
+            return null;
+        }
 
-        return DB::transaction(function () use ($request, $id, $input) {
+        return max(0, 2 - $this->today($userId));
+    }
+
+    public function copy(Request $request, int $id, PersonalizationService $service)
+    {
+        $input = $request->validate(PersonalizationController::RULES + [
+            'history_id' => 'nullable|integer',
+            'request_key' => 'nullable|uuid',
+            'share_links' => 'sometimes|boolean',
+            'consent' => $request->boolean('share_links') ? 'required|accepted' : 'sometimes|boolean',
+        ]);
+
+        return DB::transaction(function () use ($request, $id, $input, $service) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             $prompt = Prompt::visibleToPublic()->lockForUpdate()->findOrFail($id);
+            $service->authorize($prompt, $user, $input['version']);
             $premium = $prompt->access_type->value === 'premium';
-            abort_if($premium && $user->plan !== 'pro', 403, 'A Pro plan is required for this prompt.');
-            abort_if((int) $input['version'] !== (int) $prompt->published_version_id, 409, 'A new version was published. Refresh the prompt.');
-            $remaining = 2 - $this->today($user->id);
-            abort_if($user->plan !== 'pro' && $remaining <= 0, 429, 'Daily free copies used.');
-
+            $remaining = $this->remaining($user->id);
+            $key = $input['request_key'] ?? null;
+            $prior = $key ? DB::table('catalog_copies')->where('user_id', $user->id)->where('request_key', $key)->first() : null;
             $version = $prompt->publishedVersion;
-            $text = $version->template_content;
             $versionId = $version->id;
+            $text = $version->template_content;
+            $assets = [];
             if (isset($input['history_id'])) {
-                $history = DB::table('catalog_copies')->where('id', $input['history_id'])
-                    ->where('prompt_id', $id)->where('user_id', $user->id)->first();
+                $history = DB::table('catalog_copies')->where('id', $input['history_id'])->where('prompt_id', $id)->where('user_id', $user->id)->first();
                 abort_unless($history, 404);
                 abort_if($history->was_premium && $user->plan !== 'pro', 403);
                 $text = $history->rendered_text;
                 $versionId = $history->prompt_version_id;
                 $premium = $premium || $history->was_premium;
+                $ids = json_decode($history->media_ids ?? '[]', true);
+                $owned = $service->ownedMedia($user->id, $ids);
+                foreach ($ids as $mediaId) {
+                    $assets[] = $owned[$mediaId];
+                }
             } elseif ($prompt->allow_customization && $prompt->prompt_type->value === 'customizable') {
-                $values = $input['values'] ?? [];
-                $resolved = [];
-                foreach ($version->customization_schema['fields'] ?? [] as $field) {
-                    $key = $field['key'];
-                    $value = array_key_exists($key, $values) ? $values[$key] : ($field['default'] ?? null);
-                    $rules = [$field['required'] ? 'required' : 'nullable', 'string', 'max:2048'];
-                    $rules[] = match ($field['type']) {
-                        'dropdown' => Rule::in($field['options']),
-                        'date' => 'date_format:Y-m-d',
-                        'color' => 'regex:/^#[a-f0-9]{6}$/iD',
-                        default => 'string',
-                    };
-                    $validator = Validator::make([$key => $value], [$key => $rules]);
-                    if ($validator->fails()) {
-                        throw ValidationException::withMessages([$key => $validator->errors()->first($key)]);
-                    }
-                    $resolved[$key] = $value ?? '';
-                }
-                if (filled($version->negative_prompt)) {
-                    $text .= "\n\nNegative prompt\n".$version->negative_prompt;
-                }
-                $text = preg_replace_callback('/\{\{([^{}]*)\}\}/u', fn ($m) => $resolved[trim($m[1])] ?? '', $text);
+                $rendered = $service->render($prompt, $user, $input);
+                $text = $rendered['text'];
+                $assets = $rendered['assets'];
             }
-            DB::table('catalog_copies')->insert([
-                'user_id' => $user->id, 'prompt_id' => $id, 'prompt_version_id' => $versionId,
-                'rendered_text' => $text, 'was_premium' => $premium, 'created_at' => now(),
-            ]);
-            DB::table('prompts')->where('id', $prompt->id)->increment('copy_count');
+            $mediaIds = array_values(array_map(fn ($asset) => $asset->id, $assets));
+            $hash = hash('sha256', json_encode([$id, $versionId, $text, $mediaIds, $input['history_id'] ?? null], JSON_THROW_ON_ERROR));
+            if ($prior) {
+                abort_unless($prior->input_hash === $hash, 409, 'Copy request changed. Start a new copy.');
+            } else {
+                abort_if($user->plan !== 'pro' && $remaining === 0, 429, 'Daily free copies used.');
+                DB::table('catalog_copies')->insert([
+                    'user_id' => $user->id, 'prompt_id' => $id, 'prompt_version_id' => $versionId,
+                    'rendered_text' => $text, 'was_premium' => $premium, 'created_at' => now(),
+                    'request_key' => $key, 'input_hash' => $hash, 'media_ids' => json_encode($mediaIds),
+                ]);
+                DB::table('prompts')->where('id', $prompt->id)->increment('copy_count');
+                if ($remaining !== null && $remaining > 0) {
+                    $remaining--;
+                }
+            }
+            $cover = null;
+            if ($prompt->slug === 'pizza-hut-offer' && $request->boolean('share_links') && $assets && $versionId == $version->id) {
+                $cover = $version->publicCover;
+                abort_unless($cover && $cover->disk === config('prompt-images.preview_disk'), 409, 'The poster reference is unavailable.');
+            }
+            $result = $service->deliver($text, $assets, $request->boolean('share_links'), $cover);
 
-            return response()->json(['text' => $text, 'remaining' => max(0, $remaining - 1)])->header('Cache-Control', 'private, no-store');
+            return response()->json($result + ['remaining' => $remaining])->header('Cache-Control', 'private, no-store');
         });
     }
 }

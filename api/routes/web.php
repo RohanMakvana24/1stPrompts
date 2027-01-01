@@ -2,7 +2,13 @@
 
 use App\Http\Controllers\Api\Auth\AuthController;
 use App\Http\Controllers\Api\Auth\GoogleAuthController;
+use App\Http\Controllers\Api\SharedImageController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('/media/{token}.webp', SharedImageController::class)
+    ->where('token', '[a-f0-9]{48}')
+    ->withoutMiddleware('web')
+    ->middleware('throttle:120,1');
 
 Route::get('/', function () {
     return view('welcome');

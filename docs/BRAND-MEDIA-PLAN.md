@@ -1,8 +1,26 @@
  # 1stPrompt | My Media and personalized prompts
 
-**Status** — Proposed feature, planning only. All new backend work belongs in Laravel. The existing Next.js app provides the interface.
+**Phase 8 is implemented.** Open `/prompts/pizza-offer` and choose Customize. Verified customers can pick My Media images or upload inline. The poster mockup illustrates layout. The Laravel preview and copy endpoints render prompt text. No external image generator runs here.
 
-## Product goal
+## Current implementation
+
+- After applying migrations, run `php artisan catalog:install-pizza <admin-email>` from `api` on a new environment with the active restaurant category. This creates the Pizza Offer template once. It uses the existing publication and image services.
+- Pizza Offer supports English and Gujarati instructions, one logo and up to three photos. It keeps the supplied offer and CTA in their original language. Lines wrapped in `[[...]]` are omitted if any referenced field is blank. Translations are stored on the template version and apply only while the source matches. Supply a matching translation when editing the source.
+- Preview with `POST /api/personalizations/{id}/preview`. List and save named drafts using GET and POST at `/api/personalizations/{id}/drafts`. Each user can keep 30 drafts per prompt. Supply the revision when updating or deleting a draft.
+- Copy uses the existing catalog copy endpoint. A UUID identifies one attempt, including retries and refreshing expired links while the same inputs remain open. History stores numbered attachment text and media IDs only. Preview and draft saves do not count against the daily limit.
+- Attachment mode is the default. The logo-only pizza poster uses “Copy prompt with links”. With consent, Laravel issues separate 15-minute links for selected media and the poster. Anyone with a link can read that image until expiry. The endpoint rechecks ownership or publication on each request. Deleting the media or clearing the grant cache invalidates the link.
+
+Set `PUBLIC_MEDIA_URL` in `api/.env` to an HTTPS origin pointing at the Laravel API. It defaults to `APP_URL`. Localhost URLs only work locally. Temporary tunnel addresses change after restarting the tunnel. Update this setting and clear the config cache before copying again. For a dedicated media domain, forward only GET and HEAD for `/media/[a-f0-9]{48}.webp` to Laravel. Disable access logging for that path and bypass CDN caching. Use a persistent shared Laravel cache across API workers. Keep B2 private. The token hash and image reference are cached, while copy history excludes active links. External tool URL ingestion depends on the tool. Use numbered downloads when needed.
+
+With [Backblaze B2 or Cloudflare R2 uploads](R2.md) enabled, Laravel uses the private media prefix. In local mode Laravel stores private WebP downloads and thumbnails under `api/storage/app/customer-media`. Back up this directory with the database and keep all API instances on the same persistent volume. The Neon database holds metadata only. Uploads accept PNG, JPEG and WebP up to 2 MB and 4096 × 4096 pixels, with 50 items per account. Deleting a default logo clears its reference.
+
+`GET /api/media` returns the ordered library and brand together. `PUT /api/media/order` takes the complete ordered list of IDs. Image fields with `logo` in their key use logos. Other image fields use photos. Brand defaults populate `brand_name`, `business_name`, `salon_name`, `cta`, `call_to_action`, `brand_color`, `primary_color` and `secondary_color` when present.
+
+## Original design and release notes
+
+The following plan records the original proposal. The implementation details above take precedence.
+
+### Product goal
 
 A pizza shop owner uploads their logo once, picks a pizza photo and enters today's offer. They copy **one complete prompt** with the correct asset references, brand details, artwork instructions and exact post text. The next promotion can reuse the same media.
 

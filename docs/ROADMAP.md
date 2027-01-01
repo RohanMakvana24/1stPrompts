@@ -62,15 +62,15 @@ See [Authentication](AUTHENTICATION.md) and [Admin panel](ADMIN-PANEL.md).
 
 ## Phase 7 — My Media and brand profile
 
-- [ ] Add private uploads, thumbnails, brand name, default logo, colours and CTA.
-- [ ] Support inline uploads, reusable media selection, ordered photos and deletion.
-- [ ] Verify ownership across two accounts and reuse one logo across two offers.
+- [x] Add private uploads, thumbnails, brand name, default logo, colours and CTA.
+- [x] Support inline uploads, reusable media selection, ordered photos and deletion.
+- [x] Verify ownership across two accounts and reuse one logo across two offers.
 
 ## Phase 8 — Personalized prompt generation
 
-- [ ] Render preview and final text in Laravel. Support Gujarati and English, optional sections, saved drafts and exact offer text.
-- [ ] Offer consent-based temporary links and numbered attachments. Handle expired links, clipboard failures and duplicate copy attempts.
-- [ ] Test a pizza promotion end to end on desktop and mobile. The release ends at Copy Prompt. See the [media plan](BRAND-MEDIA-PLAN.md).
+- [x] Render preview and final text in Laravel. Support Gujarati and English, optional sections, saved drafts and exact offer text.
+- [x] Offer consent-based temporary links and numbered attachments. Handle expired links, clipboard failures and duplicate copy attempts.
+- [x] Test a pizza promotion end to end on desktop and mobile. The release ends at Copy Prompt. See the [media plan](BRAND-MEDIA-PLAN.md).
 
 ## Phase 9 — Subscriptions and payments
 

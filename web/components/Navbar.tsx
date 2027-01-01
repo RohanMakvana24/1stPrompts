@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
+  Images,
   Crown,
   LogOut,
   UserRound,
@@ -225,11 +226,19 @@ export default function Navbar() {
                         <p className="mt-1 text-xs tabular-nums text-[#525866]">
                           {user.plan === "pro"
                             ? "Pro Plan · Unlimited copies"
-                            : `${freeCopies} of ${maxFreeCopies} daily copies left`}
+                            : freeCopies === null ? "Unlimited copies" : `${freeCopies} of ${maxFreeCopies} daily copies left`}
                         </p>
                       </div>
                     </div>
                     <div className="py-1.5">
+                      <Link
+                        href="/media"
+                        onClick={() => setProfileOpen(false)}
+                        className={accountRow}
+                      >
+                        <Images />
+                        My Media
+                      </Link>
                       <Link
                         href="/profile"
                         onClick={() => setProfileOpen(false)}
@@ -383,7 +392,7 @@ export default function Navbar() {
                 <span className="rounded-full bg-[#EEF2FF] px-3 py-1 text-[12px] font-semibold tabular-nums text-[#0038FF]">
                   {user.plan === "pro"
                     ? "Pro Unlimited"
-                    : `${freeCopies} ${
+                    : freeCopies === null ? "Unlimited copies" : `${freeCopies} ${
                         freeCopies === 1 ? "Free Copy" : "Free Copies"
                       }`}
                 </span>

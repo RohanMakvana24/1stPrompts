@@ -20,6 +20,7 @@ import type { Prompt } from '@/lib/types';
 import { useApp } from '@/components/AppProvider';
 import { PersonalizePrompt } from "@/components/PersonalizePrompt";
 import PromptPreviewFrame from '@/components/PromptPreviewFrame';
+import { MasterPromptCopy } from '@/components/MasterPromptCopy';
 import PromptCard from '@/components/PromptCard';
 
 interface SamplePhotoGuideItem {
@@ -194,6 +195,8 @@ export default function PromptDetailPage() {
     );
   }
 
+  const copyOnly = prompt.slug === 'pizza-master-poster';
+  const poster = prompt.slug === 'pizza-hut-offer';
   const isCopied = copiedId === prompt.id;
   const isFavorite = favorites.includes(prompt.id);
 
@@ -247,7 +250,7 @@ export default function PromptDetailPage() {
           <h1 className="mt-4 text-balance text-[32px] font-extrabold leading-[1.1] tracking-[-0.045em] sm:text-[42px] xl:text-[48px]">
             {prompt.title}
           </h1>
-          {prompt.description && (
+          {!poster && prompt.description && (
             <p className="mt-4 text-[15px] leading-6 text-zinc-600">
               {prompt.description}
             </p>
@@ -264,16 +267,20 @@ export default function PromptDetailPage() {
             <span>{prompt.ai_model || 'ChatGPT & Gemini'}</span>
           </div>
 
-          <section className="mt-7 rounded-3xl bg-[#f5f6fa] p-4 sm:p-6">
-            <h2 className="flex items-center gap-2 text-base font-bold">
-              <Sparkles className="size-5 text-blue-600" /> AI Prompt
-            </h2>
-            <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words pr-2 text-[15px] leading-6 text-zinc-700">
-              {prompt.customizable ? "Choose your inputs to personalize the published template." : prompt.prompt_text || "Available with a Pro account."}
-            </p>
-            {prompt.customizable && <PersonalizePrompt key={`${prompt.id}-${prompt.version}-${account?.id ?? "guest"}`} prompt={prompt} />}
-            <div className="mt-5 flex gap-2">
-              {!prompt.customizable && <button
+          <section className={poster || copyOnly ? 'mt-7' : 'mt-7 rounded-3xl bg-[#f5f6fa] p-4 sm:p-6'}>
+            {!poster && !copyOnly && (
+              <>
+                <h2 className="flex items-center gap-2 text-base font-bold">
+                  <Sparkles className="size-5 text-blue-600" /> AI Prompt
+                </h2>
+                <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words pr-2 text-[15px] leading-6 text-zinc-700">
+                  {prompt.customizable ? "Choose your inputs to personalize the published template." : prompt.prompt_text || "Available with a Pro account."}
+                </p>
+                {prompt.customizable && <PersonalizePrompt key={`${prompt.id}-${prompt.version}-${account?.id ?? "guest"}`} prompt={prompt} />}
+              </>
+            )}
+            {copyOnly ? <MasterPromptCopy key={viewer} prompt={prompt} /> : <div className="mt-5 flex gap-2">
+              {!poster && !prompt.customizable && <button
                 type="button"
                 onClick={() => {
                   void copyPrompt(prompt);
@@ -315,10 +322,10 @@ export default function PromptDetailPage() {
                 />
                 <span>{isFavorite ? 'Saved' : 'Save'}</span>
               </button>
-            </div>
+            </div>}
           </section>
 
-          <details className="group mt-4 border-b border-zinc-200 pb-3">
+          {!copyOnly && !poster && <details className="group mt-4 border-b border-zinc-200 pb-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-sm font-semibold">
               <Camera className="size-4" /> Reference photos & tips
               <ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" />
@@ -359,11 +366,11 @@ export default function PromptDetailPage() {
                 </div>
               ))}
             </div>
-          </details>
+          </details>}
         </div>
       </div>
 
-      {relatedPrompts.length > 0 && (
+      {!copyOnly && relatedPrompts.length > 0 && (
         <section className="mt-16 border-t border-[#E4E4E7] pt-10">
           <div className="mb-5 flex flex-wrap gap-3 items-center justify-between">
             <h2 className="text-[19px] font-bold tracking-[-0.02em] text-[#09090B]">

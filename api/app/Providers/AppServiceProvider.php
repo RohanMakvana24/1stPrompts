@@ -12,10 +12,12 @@ use App\Policies\PromptPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\TagPolicy;
 use App\Policies\UserPolicy;
+use Aws\Middleware;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -31,6 +33,28 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $buildDisk = function ($app, array $config) {
+            $validEndpoint = $config['driver'] === 'b2'
+                ? preg_match('/^[a-z0-9-]+$/D', $config['region'])
+                    && $config['endpoint'] === "https://s3.{$config['region']}.backblazeb2.com"
+                : preg_match('~^https://[a-f0-9]{32}\.r2\.cloudflarestorage\.com$~iD', $config['endpoint']);
+            if (empty($config['key']) || empty($config['secret']) || empty($config['bucket']) || ! $validEndpoint) {
+                throw new \RuntimeException('Check the upload provider endpoint, region, bucket and keys in api/.env.');
+            }
+
+            $disk = $app['filesystem']->createS3Driver($config);
+            // Both providers use bucket permissions. Flysystem sends an S3 ACL by default.
+            $disk->getClient()->getHandlerList()->appendInit(Middleware::mapCommand(function ($command) {
+                unset($command['ACL']);
+
+                return $command;
+            }));
+
+            return $disk;
+        };
+        Storage::extend('r2', $buildDisk);
+        Storage::extend('b2', $buildDisk);
+
         Password::defaults(fn () => Password::min(8));
 
         Gate::policy(User::class, UserPolicy::class);

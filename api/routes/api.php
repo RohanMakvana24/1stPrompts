@@ -13,11 +13,14 @@ use App\Http\Controllers\Api\Auth\AuthController;
 use App\Http\Controllers\Api\Auth\GoogleAuthController;
 use App\Http\Controllers\Api\Catalog\CatalogActivityController;
 use App\Http\Controllers\Api\Catalog\CategoryController as PublicCategoryController;
+use App\Http\Controllers\Api\Catalog\PersonalizationController;
 use App\Http\Controllers\Api\Catalog\PromptController as PublicPromptController;
 use App\Http\Controllers\Api\Catalog\PromptImageController;
 use App\Http\Controllers\Api\Catalog\TagController as PublicTagController;
 use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\PublicUploadController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -28,6 +31,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/catalog/prompts', [PublicPromptController::class, 'index']);
 Route::get('/catalog/prompts/{slug}', [PublicPromptController::class, 'show']);
+Route::get('/uploads/public/{path}', PublicUploadController::class)->where('path', '.*');
 Route::get('/health', HealthController::class);
 Route::get('/catalog/images/{image}/{variant}', PromptImageController::class)
     ->whereIn('variant', ['preview', 'thumbnail'])
@@ -77,6 +81,20 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/catalog/activity', [CatalogActivityController::class, 'index']);
         Route::match(['put', 'delete'], '/catalog/favorites/{id}', [CatalogActivityController::class, 'favorite'])->whereNumber('id');
         Route::post('/catalog/copies/{id}', [CatalogActivityController::class, 'copy'])->whereNumber('id');
+        Route::prefix('personalizations/{id}')->whereNumber('id')->group(function () {
+            Route::post('/preview', [PersonalizationController::class, 'preview'])->middleware('throttle:120,1');
+            Route::get('/drafts', [PersonalizationController::class, 'index']);
+            Route::post('/drafts', [PersonalizationController::class, 'save']);
+            Route::delete('/drafts/{draft}', [PersonalizationController::class, 'delete'])->whereNumber('draft');
+        });
+
+        Route::get('/media', [MediaController::class, 'index']);
+        Route::post('/media', [MediaController::class, 'store'])->middleware('throttle:20,1');
+        Route::put('/media/order', [MediaController::class, 'reorder']);
+        Route::get('/media/{id}/{variant}', [MediaController::class, 'read'])->whereNumber('id')->whereIn('variant', ['thumbnail', 'download']);
+        Route::delete('/media/{id}', [MediaController::class, 'destroy'])->whereNumber('id');
+        Route::put('/brand', [MediaController::class, 'saveBrand']);
+
         Route::get('/profile', [ProfileController::class, 'show']);
         Route::match(['put', 'patch'], '/profile', [ProfileController::class, 'update']);
         Route::put('/profile/password', [ProfileController::class, 'password']);

@@ -1,4 +1,6 @@
-import { API_URL, ApiError, api, apiRequest } from "./api";
+import { api } from "./api";
+import { uploadFormDataWithProgress } from "./upload";
+export { uploadFormDataWithProgress } from "./upload";
 
 export type PromptStatus = "draft" | "published" | "archived";
 export type PromptAccessType = "free" | "premium";
@@ -327,81 +329,6 @@ export function promptDetailToForm(detail: AdminPromptDetail): PromptFormState {
       ...(field.type === "dropdown" ? { options: field.options ?? [] } : {}),
     })),
   };
-}
-
-function getXsrfToken(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie
-    .split("; ")
-    .find((c) => c.startsWith("XSRF-TOKEN="));
-  return match ? decodeURIComponent(match.slice(11)) : "";
-}
-
-async function ensureCsrf(): Promise<void> {
-  if (typeof document === "undefined" || getXsrfToken()) return;
-  await apiRequest(new URL("/sanctum/csrf-cookie", API_URL).href);
-}
-
-/**
- * Multipart upload with real browser XMLHttpRequest progress events.
- * Never sets Content-Type manually so the browser sets the multipart boundary.
- */
-export async function uploadFormDataWithProgress<T = unknown>(
-  path: string,
-  formData: FormData,
-  onProgress?: (percent: number) => void,
-): Promise<T> {
-  await ensureCsrf();
-
-  const url = /^https?:\/\//i.test(path)
-    ? path
-    : `${API_URL}/${path.replace(/^\//, "")}`;
-
-  return new Promise<T>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url, true);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader("Accept", "application/json");
-    const token = getXsrfToken();
-    if (token) xhr.setRequestHeader("X-XSRF-TOKEN", token);
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      let data: unknown = null;
-      if (xhr.responseText) {
-        try {
-          data = JSON.parse(xhr.responseText);
-        } catch {
-          data = xhr.responseText;
-        }
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(data as T);
-      } else {
-        const message =
-          data &&
-          typeof data === "object" &&
-          "message" in data &&
-          typeof (data as { message?: unknown }).message === "string"
-            ? (data as { message: string }).message
-            : xhr.status === 413
-              ? "Image payload is too large. Please keep files under 5 MB."
-              : `Upload failed with status ${xhr.status}`;
-        reject(new ApiError(message, xhr.status, data));
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new ApiError("Network error during upload.", 0, null));
-    };
-
-    xhr.send(formData);
-  });
 }
 
 export async function fetchAdminPrompt(id: number | string) {

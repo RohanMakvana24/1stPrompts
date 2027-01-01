@@ -210,7 +210,7 @@ function DashboardContent() {
               <p className="mt-2 font-mono text-[22px] font-bold tabular-nums text-[#09090B]">
                 {authLoading || isLoadingData ? (
                   <span className="inline-block h-7 w-20 animate-pulse rounded bg-[#F4F4F5]" />
-                ) : user.plan === 'pro' ? (
+                ) : user.plan === 'pro' || freeCopies === null ? (
                   'Unlimited'
                 ) : (
                   `${freeCopies} / ${maxFreeCopies}`

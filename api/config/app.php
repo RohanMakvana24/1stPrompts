@@ -2,6 +2,8 @@
 
 return [
 
+    'unlimited_local_copies' => env('UNLIMITED_LOCAL_COPIES', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Name
@@ -51,6 +53,8 @@ return [
     | the application so that it's available within Artisan commands.
     |
     */
+
+    'media_url' => env('PUBLIC_MEDIA_URL'),
 
     'url' => env('APP_URL', 'http://localhost'),
 

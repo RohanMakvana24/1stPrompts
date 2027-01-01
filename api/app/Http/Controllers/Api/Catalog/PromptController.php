@@ -37,6 +37,7 @@ class PromptController extends Controller
         if ($allowed) {
             $data['prompt_text'] = $prompt->publishedVersion->template_content;
             $data['negative_prompt'] = $prompt->publishedVersion->negative_prompt;
+            $data['localized_templates'] = $prompt->publishedVersion->localizedTemplates();
             $data['fields'] = $data['customizable'] ? ($prompt->publishedVersion->customization_schema['fields'] ?? []) : [];
         }
 

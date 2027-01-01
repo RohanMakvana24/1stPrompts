@@ -52,13 +52,13 @@ interface AppContextValue {
   favorites: string[];
   copyHistory: CopyHistoryEntry[];
   totalCopiedCount: number;
-  freeCopies: number;
+  freeCopies: number | null;
   maxFreeCopies: number;
   user: UserProfile;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   copiedId: string | null;
-  copyPrompt: (prompt: Prompt, values?: Record<string, string>, historyId?: string) => Promise<boolean>;
+  copyPrompt: (prompt: Prompt, values?: Record<string, string>, historyId?: string, writer?: (text: Promise<string>) => Promise<void>) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
   refreshData: () => Promise<void>;
   /** Public category listing failed to load; the site never falls back to sample data. */
@@ -143,7 +143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [copyHistory, setCopyHistory] = useState<CopyHistoryEntry[]>([]);
   const [totalCopiedCount, setTotalCopiedCount] = useState<number>(0);
-  const [freeCopies, setFreeCopies] = useState<number>(FREE_COPIES_LIMIT);
+  const [freeCopies, setFreeCopies] = useState<number | null>(FREE_COPIES_LIMIT);
   const [user, setUser] = useState<UserProfile>(GUEST_USER);
   const [isLoadingData, setIsLoadingData] =
     useState<boolean>(true);
@@ -277,7 +277,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     activityRequest.current = controller;
     try {
-      const result = await api.get<{ favorites: string[]; history: CopyHistoryEntry[]; remaining: number; total: number }>(
+      const result = await api.get<{ favorites: string[]; history: CopyHistoryEntry[]; remaining: number | null; total: number }>(
         "catalog/activity", { signal: controller.signal, cache: "no-store" },
       );
       if (controller.signal.aborted) return;
@@ -319,7 +319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshCategories]);
 
-  const copyPrompt = useCallback(async (prompt: Prompt, values?: Record<string, string>, historyId?: string) => {
+  const copyPrompt = useCallback(async (prompt: Prompt, values?: Record<string, string>, historyId?: string, writer?: (text: Promise<string>) => Promise<void>) => {
     if (prompt.customizable && values === undefined && !historyId) {
       router.push(`/prompts/${prompt.slug}`);
       return false;
@@ -330,10 +330,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     try {
-      const result = await api.post<{ text: string; remaining: number }>(`catalog/copies/${prompt.id}`, {
+      const request = api.post<{ text: string; remaining: number | null }>(`catalog/copies/${prompt.id}`, {
         version: prompt.version, values: values ?? {}, history_id: historyId,
       });
-      await writeToClipboard(result.text);
+      const [result] = await Promise.all([
+        request,
+        writer ? writer(request.then(data => data.text)) : request.then(data => writeToClipboard(data.text)),
+      ]);
       setCopiedId(prompt.id);
       setTimeout(() => setCopiedId((current) => current === prompt.id ? null : current), 1800);
       setPublicPrompts((rows) => rows.map((row) => row.id === prompt.id ? { ...row, copy_count: row.copy_count + 1 } : row));

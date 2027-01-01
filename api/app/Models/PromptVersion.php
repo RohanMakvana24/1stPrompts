@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PromptVersion extends Model
 {
@@ -53,12 +54,19 @@ class PromptVersion extends Model
         ];
     }
 
+    public function localizedTemplates(): array
+    {
+        // Never display a stale translation after an administrator edits the source.
+        return ($this->settings['translation_source'] ?? null) === $this->template_content
+            ? ($this->settings['translations'] ?? []) : [];
+    }
+
     public function prompt(): BelongsTo
     {
         return $this->belongsTo(Prompt::class);
     }
 
-    public function publicCover(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function publicCover(): HasOne
     {
         return $this->hasOne(PromptImage::class, 'prompt_version_id')
             ->where('visibility', 'published')->where('is_primary', true);

@@ -103,6 +103,7 @@ export interface Prompt {
   tag_slugs?: string[];
   version?: number;
   customizable?: boolean;
+  localized_templates?: Record<string, string>;
   negative_prompt?: string | null;
   fields?: import("./admin-prompts").CustomizationField[];
   id: string;
